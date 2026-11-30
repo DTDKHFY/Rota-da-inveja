@@ -3602,45 +3602,6 @@ function BrazierArt({ tone, ember, ring, style }) {
   );
 }
 /* cartão com cara de cartão: fatura que vence, total devido e limite */
-function CardHero({ finance, today }) {
-  const cards = (finance.cards || []).map((c) => ({ c, sm: cardSummary(finance, c, today) })).filter((x) => x.sm.used > 0);
-  if (!cards.length) return null;
-  return (
-    <div style={{ margin: "14px 14px 0", display: "flex", flexDirection: "column", gap: 10 }}>
-      {cards.map(({ c, sm }) => {
-        const nxt = sm.invoices.filter((i) => !i.paid && i.total > 0).sort((a, b) => (a.due < b.due ? -1 : 1))[0];
-        const d = nxt ? daysBetween(today, nxt.due) : null;
-        const when = !nxt ? "" : nxt.overdue ? `atrasada há ${-d} dia(s)` : d === 0 ? "vence hoje" : d === 1 ? "vence amanhã" : `vence em ${d} dias · ${fmtDM(nxt.due)}`;
-        const pct = c.limit ? Math.min(100, Math.round((sm.used / c.limit) * 100)) : 0;
-        const nu = /nu/i.test(c.name);
-        return (
-          <div key={c.id} role="group" aria-label={`Cartão ${c.name}: devo ${brl(sm.used)}`} style={{ position: "relative", overflow: "hidden", padding: 14, borderRadius: 14, color: "#fff", fontFamily: F.ui,
-            background: nu ? "linear-gradient(135deg, #6d28d9, #3b0f7a 55%, #1e0a45)" : "linear-gradient(135deg, #334155, #1e293b 55%, #0f172a)", boxShadow: "0 8px 22px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.2)" }}>
-            <div aria-hidden="true" style={{ position: "absolute", right: -30, top: -44, width: 150, height: 150, borderRadius: "50%", background: "rgba(255,255,255,.07)" }} />
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div aria-hidden="true" style={{ width: 34, height: 25, borderRadius: 5, background: "linear-gradient(135deg, #f5d98a, #b8873b)", boxShadow: "inset 0 0 0 1px rgba(0,0,0,.25)" }} />
-              <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 2, opacity: 0.9 }}>{c.name.toUpperCase()}</div>
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 8, marginTop: 12 }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 12, color: nxt && nxt.overdue ? "#fecaca" : "rgba(255,255,255,.8)", fontWeight: nxt && nxt.overdue ? 700 : 500 }}>{nxt ? `Próxima fatura · ${when}` : "Sem fatura em aberto"}</div>
-                <div style={{ fontFamily: F.display, fontSize: 30, lineHeight: 1.1, fontVariantNumeric: "tabular-nums" }}>{nxt ? brl(nxt.total) : "—"}</div>
-              </div>
-              <div style={{ textAlign: "right" }}>
-                <div style={{ fontSize: 11, color: "rgba(255,255,255,.75)" }}>Devo no total</div>
-                <div style={{ fontSize: 17, fontWeight: 700, color: "#ffd9a0", fontVariantNumeric: "tabular-nums" }}>{brl(sm.used)}</div>
-              </div>
-            </div>
-            {c.limit > 0 && (<>
-              <div style={{ height: 6, marginTop: 10, borderRadius: 3, background: "rgba(0,0,0,.35)", overflow: "hidden" }}><div style={{ width: `${pct}%`, height: 6, borderRadius: 3, background: pct >= 80 ? "linear-gradient(90deg, #ffb347, #ff5a5a)" : "linear-gradient(90deg, #86efac, #ffb347)" }} /></div>
-              <div style={{ fontSize: 11, color: "rgba(255,255,255,.75)", marginTop: 3 }}>{pct}% do limite usado · livre {brl(Math.max(0, sm.available))}</div>
-            </>)}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 /* estilo novo do acampamento: paleta por hora do dia, luz quente da fogueira, luz fria do céu */
 function campPalette(h) {
   if (h >= 19 || h < 5) return { s: ["#070b24", "#1c1a4a", "#5a2f5e"], m1a: "#6c6aa8", m1b: "#2d2a5c", m2: "#262356", g0: "#1c1a36", g1: "#0b0a18", pine: "#100e26", stars: 1, orb: "#f4f0d8", moon: true, mist: 0.14, pool: 0.62 };
@@ -7013,250 +6974,6 @@ function ObjectivesTab({ state, weeksLeft, monthName, nextMonthName, daysLeft, a
 }
 
 /* ==================== CAIXA (dinheiro real, separado das moedas) ==================== */
-/* ==================== CAIXA · CENTRO DE COMANDO (v57) ====================
-   Modelo em claude/caixa-modelo.md (Project). Tudo aqui é cálculo sobre os dados que já existem
-   (renda, contas fixas, cartões, dívidas, lançamentos); o único dado novo é finance.cmd. */
-const cxId = () => Date.now() + Math.random();
-const CMD_DEFAULTS = { incomeMode: "variavel", incomeFloor: 0, varGoal: 0, free: 0, hours: 180, bigLimit: 100, provisions: [], settled: [], debtPeak: 0 };
-const cmdOf = (fin) => ({ ...CMD_DEFAULTS, ...((fin && fin.cmd) || {}) });
-const CX_PHASES = [
-  { id: 0, name: "Sangria", hint: "o pagamento não cobre os juros: estancar" },
-  { id: 1, name: "Colchão", hint: "1 mês de reserva antes de atacar a dívida" },
-  { id: 2, name: "Quitação", hint: "toda sobra vai para a dívida" },
-  { id: 3, name: "Muralha", hint: "reserva de 6 meses" },
-  { id: 4, name: "Ataque", hint: "investir e capital de trading" },
-];
-/* gerador estável: a previsão não muda a cada abertura do app */
-function cxRng(seed) {
-  let a = seed >>> 0;
-  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-const cxQuant = (arr, q) => { if (!arr.length) return 0; const s = [...arr].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.max(0, Math.floor(q * (s.length - 1))))]; };
-const cxBrl0 = (n) => `R$ ${Math.round(n || 0).toLocaleString("pt-BR")}`;
-const cxMonthLabel = (key) => `${monthShort(key)}/${key.slice(2, 4)}`;
-
-/* DÍVIDA ≠ FATURA. Dívida é o saldo que gera juros: rotativo (o que sobrou de fatura paga em parte),
-   parcelamento de fatura, dívida antiga cadastrada e fatura vencida sem pagamento (vira rotativo).
-   Compra nova no cartão é gasto do mês e compromisso da fatura: só vira dívida se não for paga inteira. */
-function cxDebts(fin, todayKey) {
-  const list = [];
-  let faturaMes = 0, commitFuture = 0;
-  const monthEnd = `${todayKey.slice(0, 7)}-${String(daysIn(todayKey.slice(0, 7))).padStart(2, "0")}`;
-  (fin.cards || []).forEach((c) => {
-    const paid = c.paid || {};
-    const sm = cardSummary(fin, c, todayKey);
-    const byInv = {};
-    sm.invoices.forEach((i) => { byInv[i.key] = i; });
-    const unpaid = fin.entries.filter((e) => e.cardId === c.id && !e.cardPayment && paid[e.invoice] == null);
-    const debtEntries = unpaid.filter((e) => e.oldDebt || e.carry);
-    const inv = {};
-    let bal = 0;
-    debtEntries.forEach((e) => { bal += e.amount; inv[e.invoice] = round2((inv[e.invoice] || 0) + e.amount); });
-    /* compras normais: na fatura vencida viram dívida; nas outras, são compromisso */
-    const normalByInv = {};
-    unpaid.filter((e) => !e.oldDebt && !e.carry).forEach((e) => { normalByInv[e.invoice] = round2((normalByInv[e.invoice] || 0) + e.amount); });
-    Object.keys(normalByInv).forEach((k) => {
-      const adv = (byInv[k] && byInv[k].advanced) || 0;
-      const v = Math.max(0, round2(normalByInv[k] - adv));
-      if (!(v > 0)) return;
-      const i = byInv[k];
-      if (i && i.overdue) { bal += v; inv[k] = round2((inv[k] || 0) + v); }
-      else if (i && i.due <= monthEnd) faturaMes = round2(faturaMes + v);
-      else commitFuture = round2(commitFuture + v);
-    });
-    bal = round2(bal);
-    if (bal > 0.005) list.push({ id: `card:${c.id}`, name: c.name, balance: bal, rate: c.rate == null ? null : Number(c.rate), card: true, inv });
-  });
-  (fin.debts || []).filter((d) => d.balance > 0.005).forEach((d) => list.push({ id: d.id, name: d.name, balance: d.balance, rate: d.rate == null ? null : Number(d.rate), payment: d.payment || 0, inv: { [todayKey.slice(0, 7)]: d.balance } }));
-  return { list: list.map((d) => ({ ...d, interestMonth: round2(d.balance * ((d.rate || 0) / 100)) })), faturaMes, commitFuture };
-}
-
-/* quitação só da dívida: a cada mês paga o orçamento da dívida, maior juro primeiro; o que sobra rende juros */
-function cxSimDebt(debts, startKey, budget) {
-  const cs = debts.map((d) => {
-    const inv = {};
-    Object.keys(d.inv || {}).forEach((k) => { const kk = k < startKey ? startKey : k; inv[kk] = round2((inv[kk] || 0) + d.inv[k]); });
-    return { r: Math.max(0, (d.rate || 0) / 100), inv, carry: 0, last: Object.keys(inv).sort().pop() || startKey };
-  });
-  if (!cs.length) return { months: 0, interest: 0, end: startKey };
-  if (!(budget > 0)) return { stuck: true };
-  const lastKey = cs.map((c) => c.last).sort().pop();
-  let key = startKey, months = 0, interest = 0, prev = Infinity;
-  for (;;) {
-    months++;
-    if (months > 240) return { stuck: true };
-    cs.forEach((c) => { c.due = round2(c.carry + (c.inv[key] || 0)); });
-    let b = budget;
-    [...cs].sort((a, z) => z.r - a.r).forEach((c) => { const p = Math.min(c.due, b); c.due = round2(c.due - p); b = round2(b - p); });
-    cs.forEach((c) => { const i = round2(c.due * c.r); interest += i; c.carry = round2(c.due + i); });
-    const carry = cs.reduce((a, c) => a + c.carry, 0);
-    if (key >= lastKey && carry <= 0.005) break;
-    if (key >= lastKey) { if (carry >= prev - 0.005) return { stuck: true }; prev = carry; }
-    key = addMonthsKey(key, 1);
-  }
-  return { months, interest: round2(interest), end: key };
-}
-
-/* gasto variável por dia (inclui o "livre sem culpa") */
-function cxDailyVar(fin) {
-  const m = {};
-  fin.entries.forEach((e) => { if (isVariableOut(e)) m[e.date] = round2((m[e.date] || 0) + e.amount); });
-  return m;
-}
-
-function caixaModel(fin, todayKey) {
-  const cmd = cmdOf(fin);
-  const mk = todayKey.slice(0, 7);
-  const day = Number(todayKey.slice(8));
-  const last = daysIn(mk);
-  const plan = fin.plan || {};
-  const monthEntries = fin.entries.filter((e) => e.date.slice(0, 7) === mk);
-  const inMonth = round2(sum(monthEntries.filter((e) => e.type === "in")));
-  /* renda variável: o plano usa a renda de segurança (menor dos últimos 3 meses ou o mínimo informado);
-     o que entrar acima disso é extra: 80% para a fase, 20% para o livre */
-  const incomeHist = [1, 2, 3].map((n) => { const k = addMonthsKey(mk, -n); return { k, v: round2(sum(fin.entries.filter((e) => e.type === "in" && e.date.slice(0, 7) === k))) }; }).filter((x) => x.v > 0);
-  let income, incomeSrc;
-  if (cmd.incomeMode === "fixa") { income = plan.income || 0; incomeSrc = "renda fixa informada"; }
-  else if (cmd.incomeFloor > 0) { income = cmd.incomeFloor; incomeSrc = "mínimo garantido que você informou"; }
-  else if (incomeHist.length) { const lo = incomeHist.reduce((a, x) => (x.v < a.v ? x : a)); income = lo.v; incomeSrc = `menor dos últimos ${incomeHist.length === 1 ? "mês" : `${incomeHist.length} meses`} (${monthShort(lo.k)})`; }
-  else { income = plan.income || 0; incomeSrc = income > 0 ? "estimativa que você informou" : ""; }
-  const extra = cmd.incomeMode === "fixa" ? 0 : round2(Math.max(0, inMonth - income));
-  const extraPhase = round2(extra * 0.8), extraFree = round2(extra - extraPhase);
-  const fixed = round2((fin.recurring || []).filter((r) => r.type === "out").reduce((a, r) => a + r.amount, 0));
-  const fixedPaid = round2(sum(monthEntries.filter((e) => e.recId && e.type === "out")));
-  const prov = round2((cmd.provisions || []).reduce((a, p) => a + (Number(p.amount) || 0), 0) / 12);
-  const mp = monthPlan(fin, mk, todayKey);
-  const dd = cxDebts(fin, todayKey);
-  const debts = dd.list;
-  const debtTotal = round2(debts.reduce((a, d) => a + d.balance, 0));
-  const interestMonth = round2(debts.reduce((a, d) => a + d.interestMonth, 0));
-  const debtBudget = round2(plan.debtBudget > 0 ? plan.debtBudget : mp.debtMin);
-  const debtPaid = round2(sum(monthEntries.filter((e) => e.type === "out" && (e.cardPayment || e.debtId))));
-  const reserveMonthly = plan.reserveMonthly || 0;
-  const reserveIn = round2(monthEntries.filter((e) => e.type === "transfer" && (fin.accounts || []).some((a) => a.id === e.toId && a.kind === "caixinha")).reduce((a, e) => a + e.amount, 0));
-
-  /* gasto típico: média dos últimos 3 meses com registro; meta ambiciosa = típico − 20% */
-  const pastVar = [1, 2, 3].map((n) => { const k = addMonthsKey(mk, -n); return sum(fin.entries.filter((e) => isVariableOut(e) && e.date.slice(0, 7) === k)); }).filter((v) => v > 0);
-  const typical = pastVar.length ? round2(pastVar.reduce((a, v) => a + v, 0) / pastVar.length) : 0;
-  const varCap = cmd.varGoal > 0 ? cmd.varGoal : (typical > 0 ? round2(typical * 0.8) : 0);
-  const freeCap = round2((cmd.free || 0) + extraFree);
-  const varUsed = round2(sum(monthEntries.filter((e) => isVariableOut(e) && !e.free)));
-  const freeUsed = round2(sum(monthEntries.filter((e) => isVariableOut(e) && e.free)));
-  const unassigned = round2(income - fixed - prov - debtBudget - reserveMonthly - varCap - freeCap);
-
-  /* livre hoje: o que sobra de variáveis + livre, dividido pelos dias que faltam (em faixa, não exato) */
-  const daysLeft = last - day + 1;
-  const remaining = round2(Math.max(0, varCap - varUsed) + Math.max(0, freeCap - freeUsed));
-  const perDay = varCap + freeCap > 0 ? remaining / daysLeft : null;
-  const range = perDay == null ? null : [Math.floor(perDay * 0.8), Math.floor(perDay)];
-
-  /* reserva e fôlego */
-  const reserve = reserveSaved(fin);
-  const essential = round2(fixed + debtBudget + (varCap || typical));
-  const runway = essential > 0 ? reserve / essential : null;
-  const fm = financeMetrics(fin, mk);
-  const saveRate = fm.totalIn > 0 ? Math.round((fm.net / fm.totalIn) * 100) : null;
-
-  /* quitação */
-  let payoff = null;
-  if (debtTotal > 0) {
-    const sim = cxSimDebt(debts, mk, debtBudget);
-    payoff = sim.stuck ? { stuck: true } : { months: sim.months, end: sim.end, interest: sim.interest };
-    const alt = cxSimDebt(debts, mk, debtBudget + 200);
-    payoff.plus200 = alt.stuck ? null : alt.months;
-  }
-  const peak = Math.max(cmd.debtPeak2 || 0, debtTotal);
-  /* variação: saldo da dívida guardado mês a mês */
-  const log = cmd.debtLog || {};
-  const prevKey = Object.keys(log).filter((k) => k < mk).sort().pop();
-  const debtDelta = prevKey != null ? round2(debtTotal - log[prevKey]) : null;
-  /* fatura que vence no mês x o que sobra da renda depois de fixas, provisões, dívida e reserva */
-  const faturaRoom = round2(income - fixed - prov - debtBudget - reserveMonthly);
-
-  /* fase */
-  let phase;
-  if (debtTotal > 0) {
-    if (interestMonth > 0 && debtBudget <= interestMonth) phase = 0;
-    else if (essential > 0 && reserve < essential) phase = 1;
-    else phase = 2;
-  } else phase = runway != null && runway >= 6 ? 4 : 3;
-
-  return { faturaMes: dd.faturaMes, commitFuture: dd.commitFuture, faturaRoom, debtLog: log, prevKey, debtDelta, cmd, mk, day, last, income, incomeSrc, incomeHist, extra, extraPhase, extraFree, inMonth, fixed, fixedPaid, prov, debts, debtTotal, interestMonth, costDay: round2(interestMonth / 30), debtBudget, debtPaid, reserveMonthly, reserveIn, typical, varCap, freeCap, varUsed, freeUsed, unassigned, daysLeft, remaining, range, reserve, essential, runway, saveRate, payoff, peak, phase };
-}
-
-/* previsão do fechamento: sorteia 2.000 vezes os seus dias reais de gasto para completar o mês */
-function cxForecast(fin, todayKey, cap) {
-  const daily = cxDailyVar(fin);
-  const keys = Object.keys(daily).sort();
-  if (!keys.length) return { ready: false, have: 0 };
-  const first = keys[0] > addDays(todayKey, -60) ? keys[0] : addDays(todayKey, -60);
-  const sample = [];
-  for (let k = first; k < todayKey; k = addDays(k, 1)) sample.push(daily[k] || 0);
-  if (sample.length < 10) return { ready: false, have: sample.length };
-  const mk = todayKey.slice(0, 7);
-  const day = Number(todayKey.slice(8)), last = daysIn(mk);
-  const spent = round2(Object.keys(daily).filter((k) => k.slice(0, 7) === mk).reduce((a, k) => a + daily[k], 0));
-  const rest = last - day;
-  const rnd = cxRng(Number(mk.replace("-", "")) * 31 + day);
-  const sims = [];
-  for (let s = 0; s < 2000; s++) { let t = spent; for (let d = 0; d < rest; d++) t += sample[Math.floor(rnd() * sample.length)]; sims.push(t); }
-  const over = cap > 0 ? sims.filter((t) => t > cap).length / sims.length : null;
-  /* curva do mês até hoje */
-  const curve = []; let acc = 0;
-  for (let d = 1; d <= day; d++) { const k = `${mk}-${String(d).padStart(2, "0")}`; acc += daily[k] || 0; curve.push(round2(acc)); }
-  return { ready: true, spent, p10: round2(cxQuant(sims, 0.1)), p50: round2(cxQuant(sims, 0.5)), p90: round2(cxQuant(sims, 0.9)), over, curve, day, last };
-}
-
-/* controle estatístico (gráfico XmR de Shewhart) por categoria, em semanas completas */
-function cxControl(fin, todayKey) {
-  const thisWeek = weekStartKey(parseKey(todayKey));
-  const weeks = []; for (let i = 8; i >= 1; i--) weeks.push(addDays(thisWeek, -7 * i));
-  const firstEntry = fin.entries.filter(isVariableOut).map((e) => e.date).sort()[0];
-  if (!firstEntry) return { ready: false, weeksHave: 0, rows: [] };
-  const usable = weeks.filter((w) => addDays(w, 6) >= firstEntry);
-  if (usable.length < 6) return { ready: false, weeksHave: usable.length, rows: [] };
-  const tot = {};
-  fin.entries.filter((e) => isVariableOut(e) && e.date >= usable[0]).forEach((e) => { tot[e.cat] = (tot[e.cat] || 0) + e.amount; });
-  const cats = Object.keys(tot).sort((a, b) => tot[b] - tot[a]).slice(0, 4);
-  const rows = cats.map((cat) => {
-    const series = usable.map((w) => round2(sum(fin.entries.filter((e) => isVariableOut(e) && e.cat === cat && e.date >= w && e.date <= addDays(w, 6)))));
-    const base = series.slice(0, -1);
-    const mean = base.reduce((a, v) => a + v, 0) / base.length;
-    const mrs = base.slice(1).map((v, i) => Math.abs(v - base[i]));
-    const mr = mrs.length ? mrs.reduce((a, v) => a + v, 0) / mrs.length : 0;
-    const ucl = round2(mean + 2.66 * mr);
-    const lastV = series[series.length - 1];
-    const curWeek = round2(sum(fin.entries.filter((e) => isVariableOut(e) && e.cat === cat && e.date >= thisWeek && e.date <= todayKey)));
-    const run = series.length >= 8 && series.slice(-8).every((v) => v > mean);
-    const signal = lastV > ucl || curWeek > ucl || run;
-    return { cat, series, mean: round2(mean), ucl, last: lastV, curWeek, signal, why: curWeek > ucl ? "esta semana" : lastV > ucl ? "semana passada" : run ? "8 semanas acima da média" : "" };
-  });
-  return { ready: true, rows };
-}
-
-function cxPareto(fin, todayKey) {
-  const from = addDays(todayKey, -30);
-  const tot = {};
-  fin.entries.filter((e) => isVariableOut(e) && e.date > from).forEach((e) => { tot[e.cat] = (tot[e.cat] || 0) + e.amount; });
-  const all = Object.values(tot).reduce((a, v) => a + v, 0);
-  if (!(all > 0)) return null;
-  const top = Object.keys(tot).sort((a, b) => tot[b] - tot[a]).slice(0, 3);
-  return { top, pct: Math.round((top.reduce((a, c) => a + tot[c], 0) / all) * 100), n: Object.keys(tot).length };
-}
-
-/* custo de oportunidade de um gasto */
-function cxOpportunity(fin, todayKey, value) {
-  const m = caixaModel(fin, todayKey);
-  if (!(value > 0)) return null;
-  const hourly = m.income > 0 ? m.income / (m.cmd.hours || 180) : 0;
-  const hours = hourly > 0 ? value / hourly : null;
-  let delay = null, delayWhat = "";
-  if (m.debtTotal > 0 && m.debtBudget > 0) { delay = value / (m.debtBudget / 30); delayWhat = "a quitação"; }
-  else if (m.reserveMonthly > 0) { delay = value / (m.reserveMonthly / 30); delayWhat = "a reserva"; }
-  const after = m.varCap + m.freeCap > 0 ? Math.max(0, m.remaining - value) / m.daysLeft : null;
-  return { hours, delay, delayWhat, after: after == null ? null : [Math.floor(after * 0.8), Math.floor(after)], big: value >= (m.cmd.bigLimit || 100) };
-}
-
 /* ----- peças visuais ----- */
 const cxGhost = { background: "transparent", get border() { return `1px solid ${T.accent}88`; }, get color() { return T.accentSoft; }, padding: "8px 14px", fontWeight: 700, fontSize: 14, fontFamily: "inherit", cursor: "pointer" };
 const cxMono = { fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" };
@@ -7292,454 +7009,6 @@ function CxFold({ id, title, children, defaultOpen }) {
       </button>
       {open && <div>{children}</div>}
     </section>
-  );
-}
-
-/* ----- 1. COMANDO ----- */
-function CaixaComando({ m, onSetup }) {
-  if (!(m.income > 0)) {
-    return (
-      <Section title="Comando" accent={T.accent}>
-        <div style={{ fontSize: 15, lineHeight: 1.45 }}>{m.cmd.incomeMode === "fixa"
-          ? <>Informe a sua <b>renda líquida do mês</b> para o Caixa calcular quanto você pode gastar por dia, o custo da dívida e a sua fase.</>
-          : <>Sua renda varia, então o plano usa a <b>renda de segurança</b>: o menor valor dos últimos 3 meses. Registre as entradas (salário, extras) no <b>+</b> ou informe agora o mínimo que entra com certeza.</>}</div>
-        <button onClick={onSetup} style={{ ...btnPrimary, marginTop: 12, width: "100%", minHeight: 46 }}>Configurar o comando</button>
-      </Section>
-    );
-  }
-  const ph = CX_PHASES[m.phase];
-  const alert = m.faturaMes > 0.005 && m.income > 0 && m.faturaMes > m.faturaRoom + 0.005 ? { text: `A fatura deste mês (${brl(m.faturaMes)}) passa do que sobra da renda depois de fixas, dívida e reserva (${brl(Math.max(0, m.faturaRoom))}). O que não for pago vira rotativo (média do Banco Central: 15,29% ao mês).`, red: true }
-    : m.unassigned < -0.005 ? { text: `O plano passa da renda em ${brl(-m.unassigned)}. Corte um envelope.`, red: true }
-    : m.phase === 0 ? { text: `O pagamento da dívida (${brl(m.debtBudget)}/mês) não cobre os juros (${brl(m.interestMonth)}/mês). A dívida não diminui.`, red: true }
-    : m.extraPhase > 0.005 ? { text: `Entrou ${brl(m.extra)} acima da renda de segurança. Mande ${brl(m.extraPhase)} (80%) para ${m.debtTotal > 0 ? "a dívida" : "a reserva"}; ${brl(m.extraFree)} (20%) já foram para o livre.`, red: false }
-    : m.unassigned > 0.005 ? { text: `${brl(m.unassigned)} da renda estão sem destino. Mande para ${m.debtTotal > 0 ? "a dívida" : "a reserva"}.`, red: false } : null;
-  return (
-    <section style={{ marginTop: 6 }}>
-      <div data-pn="" className="cx-rise cx-breath" style={{ border: `1px solid ${T.border}`, background: T.panel, padding: "16px 14px 14px", textAlign: "center" }}>
-        <div style={{ ...cxLbl, letterSpacing: "0.3em" }}>Livre hoje</div>
-        {m.range ? (
-          <div style={{ ...cxMono, fontSize: 38, fontWeight: 700, lineHeight: 1.05, marginTop: 6, color: m.remaining > 0 ? T.text : T.danger, textShadow: `0 0 18px ${T.accent}55` }}>
-            {m.remaining > 0 ? (m.range[0] === m.range[1] ? `R$ ${m.range[1]}` : <>R$ {m.range[0]}<span style={{ color: T.accent, fontSize: 24 }}> – </span>{m.range[1]}</>) : "R$ 0"}
-          </div>
-        ) : <div style={{ fontSize: 15, marginTop: 8 }}>Defina a meta de variáveis em Ajustes.</div>}
-        <div style={{ fontSize: 13.5, color: T.muted, marginTop: 6 }}>
-          {m.range ? (m.remaining > 0 ? <>por dia até o fim do mês · {m.daysLeft} {m.daysLeft === 1 ? "dia" : "dias"} · sobra passa para o mês seguinte</> : "envelope de variáveis esgotado neste mês") : null}
-        </div>
-      </div>
-
-      <div className="cx-rise" style={{ animationDelay: ".08s", display: "flex", gap: 2, margin: "12px 2px 4px" }} aria-label={`Fase atual: ${ph.name}`}>
-        {CX_PHASES.map((p) => {
-          const cur = p.id === m.phase, done = p.id < m.phase;
-          const col = cur ? T.gold : done ? T.accent : T.muted;
-          return (
-            <div key={p.id} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 5, minWidth: 0 }}>
-              <span className={cur ? "cx-pulse" : ""} style={{ width: cur ? 13 : 9, height: cur ? 13 : 9, transform: "rotate(45deg)", background: cur || done ? col : "transparent", border: `1px solid ${col}`, boxShadow: cur ? `0 0 12px ${T.gold}` : "none" }} />
-              <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.06em", color: col, textTransform: "uppercase" }}>{p.name}</span>
-            </div>
-          );
-        })}
-      </div>
-      <div style={{ textAlign: "center", fontSize: 12.5, color: T.muted, marginBottom: 10 }}>{ph.hint}</div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <CxTile label="Dívida custa" value={m.debtTotal > 0 ? `−${brl(m.costDay)}` : "R$ 0"} sub={m.debtTotal > 0 ? "por dia em juros" : "sem dívida"} color={m.debtTotal > 0 ? T.bad || T.danger : T.good} pulse={m.debtTotal > 0} delay={0.12} />
-        <CxTile label="Quitação" value={m.debtTotal > 0 ? (m.payoff && !m.payoff.stuck ? cxMonthLabel(m.payoff.end) : "nunca") : "—"} sub={m.debtTotal > 0 ? (m.payoff && !m.payoff.stuck ? `${m.payoff.months} ${m.payoff.months === 1 ? "mês" : "meses"} no ritmo atual` : "pagamento ≤ juros") : "nada a quitar"} color={m.payoff && m.payoff.stuck ? T.danger : T.gold} pct={m.peak > 0 ? (1 - m.debtTotal / m.peak) * 100 : null} delay={0.18} />
-        <CxTile label="Fôlego" value={m.runway == null ? "—" : `${m.runway.toFixed(1).replace(".", ",")} ${m.runway >= 1.95 ? "meses" : "mês"}`} sub="reserva ÷ custo essencial" color={T.accent} pct={m.runway == null ? null : (m.runway / 6) * 100} delay={0.24} />
-        <CxTile label="Poupança" value={m.saveRate == null ? "—" : `${m.saveRate}%`} sub="da renda neste mês" color={m.saveRate != null && m.saveRate < 0 ? T.danger : T.good} pct={m.saveRate == null ? null : m.saveRate} delay={0.3} />
-      </div>
-      {alert && (
-        <div data-pn="" className="cx-rise" role="status" style={{ animationDelay: ".36s", marginTop: 10, padding: "10px 12px", border: `1px solid ${alert.red ? T.danger : T.gold}88`, background: alert.red ? "rgba(255,83,104,.08)" : "rgba(255,201,92,.07)", fontSize: 14.5, lineHeight: 1.4 }}>
-          {alert.text}
-        </div>
-      )}
-    </section>
-  );
-}
-
-/* ----- 2. INIMIGO ----- */
-function CaixaInimigo({ m, finance, today, fin }) {
-  const [adding, setAdding] = useState(false);
-  const [f, setF] = useState({ name: "", saldo: "", rate: "", parcela: "", n: "" });
-  const [msg, setMsg] = useState("");
-  useEffect(() => {
-    const upd = {};
-    if (m.debtTotal > (m.cmd.debtPeak2 || 0) + 0.005) upd.debtPeak2 = m.debtTotal;
-    if (m.debtLog[m.mk] == null || Math.abs(m.debtLog[m.mk] - m.debtTotal) > 0.005) upd.debtLog = { ...m.debtLog, [m.mk]: m.debtTotal };
-    if (Object.keys(upd).length) fin.setCmd(upd);
-  }, [m.debtTotal, m.mk]);
-  const save = () => {
-    const saldo = parseMoney(f.saldo), rate = parseMoney(f.rate), parcela = parseMoney(f.parcela), n = Math.round(Number(f.n));
-    if (!f.name.trim()) { setMsg("Dê um nome, por exemplo Nubank."); return; }
-    if (!(saldo > 0) && !(parcela > 0 && n > 0)) { setMsg("Informe o saldo devedor ou a parcela e quantas faltam."); return; }
-    const id = cxId();
-    const dd = Math.max(1, Math.min(28, Number(today.slice(8))));
-    fin.addCard({ id, name: f.name.trim(), limit: saldo > 0 ? saldo : round2(parcela * n), closeDay: dd, dueDay: dd, rate: rate > 0 ? rate : null });
-    fin.addOldDebt(id, parcela > 0 && n > 0 ? { mode: "parcelado", parcela, n, total: round2(parcela * n), note: f.name.trim() } : { mode: "saldo", saldo, note: f.name.trim() }, today);
-    setF({ name: "", saldo: "", rate: "", parcela: "", n: "" }); setMsg(""); setAdding(false);
-  };
-  const lbl = (t, k, ph) => (
-    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: T.muted, minWidth: 0 }}>{t}
-      <input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} inputMode={k === "name" ? "text" : "decimal"} placeholder={ph} style={{ ...inputStyle, width: "100%" }} />
-    </label>
-  );
-  const form = adding && (
-    <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-      <div style={{ gridColumn: "1 / -1" }}>{lbl("Nome da dívida", "name", "Nubank")}</div>
-      {lbl("Saldo devedor hoje", "saldo", "R$ 0,00")}
-      {lbl("Juros ao mês (%)", "rate", "9,37")}
-      {lbl("Parcela (se parcelada)", "parcela", "R$ 0,00")}
-      {lbl("Parcelas que faltam", "n", "0")}
-      <div style={{ gridColumn: "1 / -1", fontSize: 12.5, color: T.muted }}>Os juros estão na fatura ou no app do banco (CET). Se não souber, deixe vazio: o Caixa avisa que falta.</div>
-      {msg && <div role="alert" style={{ gridColumn: "1 / -1", color: T.danger, fontSize: 13.5 }}>{msg}</div>}
-      <button onClick={save} style={{ ...btnPrimary, minHeight: 46 }}>Salvar dívida</button>
-      <button onClick={() => { setAdding(false); setMsg(""); }} style={{ ...cxGhost, minHeight: 46 }}>Cancelar</button>
-    </div>
-  );
-  if (!m.debts.length) {
-    return (
-      <Section title="Inimigo">
-        <div style={{ fontSize: 14.5, color: T.muted }}>Nenhuma dívida aberta.{m.cmd.settled.length ? " Os inimigos derrotados estão logo abaixo." : ""}</div>
-        {!adding && <button onClick={() => setAdding(true)} style={{ ...cxGhost, marginTop: 10, minHeight: 44 }}>+ Cadastrar dívida</button>}
-        {form}
-      </Section>
-    );
-  }
-  const defeated = m.peak > 0 ? Math.round((1 - m.debtTotal / m.peak) * 100) : 0;
-  const noRate = m.debts.filter((d) => !(d.rate > 0));
-  /* caminho até zero: simulação simples com juros médios ponderados */
-  const avgR = m.debtTotal > 0 ? m.debts.reduce((a, d) => a + d.balance * ((d.rate || 0) / 100), 0) / m.debtTotal : 0;
-  const path = []; { let b = m.debtTotal; path.push(b); for (let i = 0; i < 36 && b > 0.005; i++) { b = b * (1 + avgR) - m.debtBudget; path.push(Math.max(0, b)); if (b >= path[0] * 1.5) break; } }
-  const W = 330, H = 110;
-  const pts = path.map((v, i) => `${i === 0 ? "M" : "L"} ${((i / Math.max(1, path.length - 1)) * W).toFixed(1)} ${(H - 8 - (Math.min(v, m.debtTotal) / m.debtTotal) * (H - 20)).toFixed(1)}`).join(" ");
-  const reaches = path[path.length - 1] <= 0.005;
-  const minToShrink = round2(m.interestMonth + 1);
-  return (
-    <Section title="Inimigo" accent={T.danger}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-        <span style={{ ...cxLbl, color: T.bad || T.danger, letterSpacing: "0.22em" }}>{m.debts.length === 1 ? m.debts[0].name : `${m.debts.length} dívidas`}</span>
-        <span style={{ fontSize: 12.5, color: T.bad || T.danger }}>{avgR > 0 ? `${(avgR * 100).toFixed(2).replace(".", ",")}% ao mês` : "juros não informados"}</span>
-      </div>
-      <div className="cx-hit" style={{ ...cxMono, fontSize: 32, fontWeight: 700, marginTop: 6 }}>{brl(m.debtTotal)}</div>
-      <div style={{ marginTop: 8 }}><CxBar pct={100 - defeated} color={`linear-gradient(90deg, #8E1F30, ${T.danger})`} h={12} /></div>
-      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 5, fontSize: 12.5, color: T.muted }}><span>maior saldo: {brl(m.peak)}</span><span style={cxMono}>−{defeated}% derrotado</span></div>
-      {m.debtDelta != null && Math.abs(m.debtDelta) > 0.005 && (
-        <div style={{ marginTop: 6, fontSize: 13.5 }}>Desde {monthShort(m.prevKey)}: <b style={{ ...cxMono, color: m.debtDelta > 0 ? T.danger : T.good }}>{m.debtDelta > 0 ? "subiu" : "caiu"} {brl(Math.abs(m.debtDelta))}</b></div>
-      )}
-      {(m.faturaMes > 0 || m.commitFuture > 0) && (
-        <div style={{ marginTop: 6, fontSize: 12.5, color: T.muted, lineHeight: 1.4 }}>Fora da dívida (compras do cartão, sem juros se pagas inteiras): fatura do mês {brl(m.faturaMes)}{m.commitFuture > 0 ? ` · parcelas futuras ${brl(m.commitFuture)}` : ""}.</div>
-      )}
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 7, marginTop: 12 }}>
-        <CxTile small label="Por dia" value={brl(m.costDay)} sub="em juros" color={T.bad || T.danger} pulse />
-        <CxTile small label="Por mês" value={cxBrl0(m.interestMonth)} sub="em juros" color={T.bad || T.danger} />
-        <CxTile small label="Pagando" value={cxBrl0(m.debtBudget)} sub="por mês" color={T.text} />
-      </div>
-
-      {avgR > 0 && m.debtBudget > 0 && (
-        <div style={{ marginTop: 12 }}>
-          <div style={{ ...cxLbl, marginBottom: 6 }}>Caminho até zero</div>
-          <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={reaches ? `Saldo chega a zero em ${path.length - 1} meses` : "Saldo não chega a zero com o pagamento atual"}>
-            <line x1="0" y1={H - 8} x2={W} y2={H - 8} stroke={T.border} />
-            <path className="cx-draw" d={pts} fill="none" stroke={T.danger} strokeWidth="2.5" strokeLinecap="round" pathLength="1000" />
-            {reaches && <circle cx={W} cy={H - 8} r="5" fill={T.gold} className="cx-pulse" />}
-          </svg>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: T.muted, ...cxMono }}>
-            <span>{cxMonthLabel(m.mk)}</span><span>{reaches ? cxMonthLabel(addMonthsKey(m.mk, path.length - 1)) : "não zera"}</span>
-          </div>
-        </div>
-      )}
-
-      <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 6, fontSize: 14.5 }}>
-        {m.payoff && m.payoff.plus200 != null && !m.payoff.stuck && m.payoff.months - m.payoff.plus200 > 0 && (
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span>Pagando +R$ 200/mês</span><b style={{ ...cxMono, color: T.good }}>{m.payoff.months - m.payoff.plus200} {m.payoff.months - m.payoff.plus200 === 1 ? "mês" : "meses"} antes</b></div>
-        )}
-        {m.interestMonth > 0 && (
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span>Mínimo para a dívida cair</span><b style={{ ...cxMono, color: m.debtBudget <= m.interestMonth ? T.danger : T.text }} className={m.debtBudget <= m.interestMonth ? "cx-pulse" : ""}>{brl(minToShrink)}/mês</b></div>
-        )}
-        {m.payoff && !m.payoff.stuck && m.payoff.interest > 0 && (
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span>Juros até quitar</span><b style={{ ...cxMono, color: T.bad || T.danger }}>{brl(m.payoff.interest)}</b></div>
-        )}
-      </div>
-      {noRate.length > 0 && <div style={{ marginTop: 10, fontSize: 13, color: T.gold }}>Sem juros informados: {noRate.map((d) => d.name).join(", ")}. Informe no cartão (Arquivo → Cartões) para o custo ficar certo.</div>}
-      {m.debts.length > 1 && (
-        <div style={{ marginTop: 10, fontSize: 13.5, color: T.muted }}>Quem atacar primeiro (maior juro): {[...m.debts].sort((a, b) => (b.rate || 0) - (a.rate || 0)).map((d) => d.name).join(" → ")}</div>
-      )}
-      <div style={{ marginTop: 10, fontSize: 12, color: T.muted, lineHeight: 1.4 }}>Dívida = saldo que gera juros: rotativo, parcelamento, dívida antiga e fatura vencida. Compra nova no cartão é gasto do mês; só vira dívida se a fatura não for paga inteira.</div>
-      {!adding && <button onClick={() => setAdding(true)} style={{ ...cxGhost, marginTop: 12, minHeight: 44 }}>+ Cadastrar outra dívida</button>}
-      {form}
-    </Section>
-  );
-}
-
-/* ----- 3. CASCATA ----- */
-function CaixaCascata({ m, onSetup }) {
-  if (!(m.income > 0)) return null;
-  const rows = [
-    { k: "Fixas", cap: m.fixed, used: m.fixedPaid, col: T.accentSoft, sub: m.fixed > 0 ? "contas do mês" : "cadastre em Arquivo → Contas fixas" },
-    { k: "Provisões", cap: m.prov, used: null, col: T.accentSoft, sub: m.prov > 0 ? "gastos do ano ÷ 12" : "IPVA, manutenção, presentes: em Ajustes" },
-    { k: "Inimigo", cap: m.debtBudget, used: m.debtPaid, col: T.danger, sub: m.debtTotal > 0 ? "pagamento da dívida" : "sem dívida" },
-    { k: "Reserva", cap: m.reserveMonthly, used: m.reserveIn, col: T.accent, sub: m.phase === 2 ? "no mínimo na fase de quitação" : "para a Caixinha" },
-    { k: "Variáveis", cap: m.varCap, used: m.varUsed, col: T.gold, sub: m.varCap > 0 ? `${brl(Math.max(0, m.varCap - m.varUsed))} restam${m.cmd.varGoal > 0 ? "" : " · meta automática: típico − 20%"}` : "defina a meta em Ajustes" },
-    { k: "Livre sem culpa", cap: m.freeCap, used: m.freeUsed, col: T.good, sub: m.freeCap > 0 ? `${brl(Math.max(0, m.freeCap - m.freeUsed))} restam` : "valor pequeno e fixo: em Ajustes" },
-  ];
-  return (
-    <Section title="Cascata do mês">
-      <div data-pn="" className="cx-rise" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "11px 13px", border: `1px solid ${T.border}`, background: T.panel }}>
-        <div style={{ minWidth: 0 }}><div style={cxLbl}>{m.cmd.incomeMode === "fixa" ? "Renda do mês" : "Renda de segurança"}</div><div style={{ ...cxMono, fontSize: 22, fontWeight: 700 }}>{brl(m.income)}</div><div style={{ fontSize: 12, color: T.muted }}>{m.incomeSrc ? `${m.incomeSrc} · ` : ""}entrou: {brl(m.inMonth)}{m.extra > 0 ? ` · extra ${brl(m.extra)}` : ""}</div></div>
-        <div style={{ textAlign: "right" }}><div style={cxLbl}>Sem destino</div><div style={{ ...cxMono, fontSize: 22, fontWeight: 700, color: Math.abs(m.unassigned) < 0.01 ? T.good : m.unassigned < 0 ? T.danger : T.gold }}>{Math.abs(m.unassigned) < 0.01 ? "R$ 0 ✓" : brl(m.unassigned)}</div></div>
-      </div>
-      <div style={{ position: "relative", marginTop: 12, paddingLeft: 30 }}>
-        <div aria-hidden="true" style={{ position: "absolute", left: 10, top: 4, bottom: 4, width: 2, background: `linear-gradient(${T.accent}, ${T.accent}22)` }} />
-        <span aria-hidden="true" className="cx-flow" style={{ position: "absolute", left: 8, top: 0, width: 6, height: 6, borderRadius: "50%", background: "#E6FBFF", boxShadow: `0 0 10px ${T.accent}` }} />
-        <span aria-hidden="true" className="cx-flow" style={{ animationDelay: "1.6s", position: "absolute", left: 8, top: 0, width: 6, height: 6, borderRadius: "50%", background: "#E6FBFF", boxShadow: `0 0 10px ${T.accent}` }} />
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {rows.map((r, i) => (
-            <div key={r.k} className="cx-rise" style={{ animationDelay: `${0.05 * i}s`, position: "relative" }}>
-              <span aria-hidden="true" style={{ position: "absolute", left: -25, top: 3, width: 11, height: 11, transform: "rotate(45deg)", border: `1px solid ${r.col}`, background: `${r.col}33` }} />
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
-                <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: r.col }}>{r.k}</span>
-                <span style={{ ...cxMono, fontSize: 12.5, color: T.text }}>{r.used != null ? `${brl(r.used)} / ` : ""}{brl(r.cap)}</span>
-              </div>
-              {r.cap > 0 && <div style={{ marginTop: 5 }}><CxBar pct={r.used != null ? (r.used / r.cap) * 100 : 100} color={r.used != null && r.used > r.cap ? T.danger : r.col} /></div>}
-              <div style={{ fontSize: 12, color: T.muted, marginTop: 3 }}>{r.sub}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-      <p style={{ margin: "12px 0 0", fontSize: 12.5, color: T.muted, lineHeight: 1.4 }}>A ordem é fixa: a renda desce pela cascata até não sobrar nada sem destino.</p>
-      <button onClick={onSetup} style={{ ...cxGhost, marginTop: 10, minHeight: 44 }}>Ajustar envelopes</button>
-    </Section>
-  );
-}
-
-/* ----- 4. PREVISÃO E CONTROLE ----- */
-function CaixaPrevisao({ m, finance, today }) {
-  const cap = m.varCap + m.freeCap;
-  const fc = cxForecast(finance, today, cap);
-  const ctl = cxControl(finance, today);
-  const par = cxPareto(finance, today);
-  const W = 330, H = 130;
-  let chart = null;
-  if (fc.ready) {
-    const top = Math.max(cap || 0, fc.p90) * 1.1 || 1;
-    const X = (d) => (d / fc.last) * W, Y = (v) => H - 10 - (v / top) * (H - 20);
-    const real = fc.curve.map((v, i) => `${i === 0 ? "M" : "L"} ${X(i + 1).toFixed(1)} ${Y(v).toFixed(1)}`).join(" ");
-    const x0 = X(fc.day), y0 = Y(fc.spent);
-    chart = (
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`Fechamento provável entre ${brl(fc.p10)} e ${brl(fc.p90)}`}>
-        {cap > 0 && <><line x1="0" x2={W} y1={Y(cap)} y2={Y(cap)} stroke={T.gold} strokeDasharray="4 4" /><text x="4" y={Y(cap) - 5} fill={T.gold} fontSize="10" fontWeight="700" fontFamily="Rajdhani, sans-serif">ENVELOPE {brl(cap)}</text></>}
-        <path className="cx-band" d={`M ${x0} ${y0} L ${W} ${Y(fc.p90)} L ${W} ${Y(fc.p10)} Z`} fill={T.accent} />
-        <path d={`M ${x0} ${y0} L ${W} ${Y(fc.p50)}`} stroke={T.accentSoft} strokeDasharray="3 4" fill="none" />
-        <path className="cx-draw" d={real} stroke={T.accent} strokeWidth="2.5" fill="none" strokeLinecap="round" pathLength="1000" />
-        <circle cx={x0} cy={y0} r="4.5" fill="#E6FBFF" className="cx-pulse" />
-      </svg>
-    );
-  }
-  return (
-    <Section title="Previsão e controle">
-      {fc.ready ? (
-        <>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}><span style={{ fontSize: 14, color: T.muted }}>Variáveis devem fechar entre</span><span style={{ ...cxMono, fontSize: 18, fontWeight: 700, whiteSpace: "nowrap" }}>{cxBrl0(fc.p10)} – {cxBrl0(fc.p90)}</span></div>
-          {chart}
-          {fc.over != null && (
-            <div data-pn="" style={{ marginTop: 6, padding: "8px 10px", display: "flex", justifyContent: "space-between", alignItems: "center", border: `1px solid ${fc.over >= 0.5 ? T.danger : fc.over >= 0.2 ? T.gold : T.good}88`, background: T.panel }}>
-              <span style={{ fontSize: 13.5 }}>Chance de estourar o envelope</span><b style={{ ...cxMono, fontSize: 17, color: fc.over >= 0.5 ? T.danger : fc.over >= 0.2 ? T.gold : T.good }}>{Math.round(fc.over * 100)}%</b>
-            </div>
-          )}
-        </>
-      ) : <div style={{ fontSize: 14, color: T.muted }}>A previsão liga com 10 dias de registros de gasto ({fc.have || 0} até agora). Registrar todo dia, mesmo dia sem gasto, é o que alimenta os cálculos.</div>}
-
-      <div style={{ ...cxLbl, marginTop: 16, marginBottom: 6 }}>Controle por categoria</div>
-      {ctl.ready ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          {ctl.rows.map((r) => {
-            const w = 140, h = 30, mx = Math.max(r.ucl, ...r.series, r.curWeek) * 1.1 || 1;
-            const p = r.series.map((v, i) => `${i === 0 ? "M" : "L"} ${((i / (r.series.length - 1)) * w).toFixed(1)} ${(h - (v / mx) * h).toFixed(1)}`).join(" ");
-            return (
-              <div key={r.cat} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 140px 64px", gap: 8, alignItems: "center", minHeight: 40 }}>
-                <span style={{ fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.cat}</span>
-                <svg viewBox={`-2 -3 ${w + 6} ${h + 6}`} width="140" height="34" aria-hidden="true">
-                  <line x1="0" x2={w} y1={h - (r.ucl / mx) * h} y2={h - (r.ucl / mx) * h} stroke={T.gold} strokeDasharray="3 3" opacity=".7" />
-                  <path className="cx-draw" d={p} fill="none" stroke={T.accent} strokeWidth="1.6" pathLength="1000" />
-                  <circle cx={w} cy={h - (r.series[r.series.length - 1] / mx) * h} r="3.5" fill={r.signal ? T.danger : T.accent} className={r.signal ? "cx-pulse" : ""} />
-                </svg>
-                <span title={r.signal ? `Fora do padrão: ${r.why}` : "Variação normal"} style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: "0.1em", color: r.signal ? T.danger : T.good }}>{r.signal ? "SINAL" : "RUÍDO"}</span>
-              </div>
-            );
-          })}
-          {ctl.rows.filter((r) => r.signal).map((r) => (
-            <div key={r.cat} style={{ fontSize: 13.5, color: T.bad || T.danger }}>{r.cat}: {r.why} acima do limite natural de {brl(r.ucl)} por semana. Mudou o padrão, não é ruído.</div>
-          ))}
-          <div style={{ fontSize: 12, color: T.muted }}>Limite natural = média + 2,66 × variação média entre semanas. Só acende quando sai do padrão.</div>
-        </div>
-      ) : <div style={{ fontSize: 14, color: T.muted }}>Liga com 6 semanas de registros ({ctl.weeksHave || 0} até agora).</div>}
-
-      {par && par.n > 3 && (
-        <div data-pn="" style={{ marginTop: 14, padding: "10px 12px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, border: `1px solid ${T.border}`, background: T.panel }}>
-          <div style={{ minWidth: 0 }}><div style={cxLbl}>Onde cortar primeiro · 30 dias</div><div style={{ fontSize: 14, marginTop: 2 }}>{par.top.join(" + ")}</div></div>
-          <b style={{ ...cxMono, fontSize: 22, color: T.gold }}>{par.pct}%</b>
-        </div>
-      )}
-    </Section>
-  );
-}
-
-/* ----- 5. DERROTADOS ----- */
-function CaixaDerrotados({ m, fin, today }) {
-  const [f, setF] = useState(null);
-  const list = m.cmd.settled || [];
-  const totOrig = round2(list.reduce((a, d) => a + (Number(d.orig) || 0), 0));
-  const totPaid = round2(list.reduce((a, d) => a + (Number(d.paid) || 0), 0));
-  const save = () => {
-    const orig = parseMoney(f.orig), paid = parseMoney(f.paid);
-    if (!f.name.trim() || !(orig > 0)) return;
-    fin.setCmd({ settled: [...list, { id: cxId(), name: f.name.trim(), orig, paid: paid > 0 ? paid : orig, date: f.date || today, how: f.how.trim() }] });
-    setF(null);
-  };
-  return (
-    <Section title="Inimigos derrotados">
-      {list.length ? (
-        <>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            <CxTile label="Dívida eliminada" value={brl(totOrig)} sub={`${list.length} ${list.length === 1 ? "inimigo" : "inimigos"}`} color={T.good} />
-            <CxTile label="Juros pagos" value={brl(Math.max(0, totPaid - totOrig))} sub="o preço da lição" color={T.bad || T.danger} />
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
-            {[...list].sort((a, b) => (a.date < b.date ? 1 : -1)).map((d) => (
-              <div key={d.id} style={{ display: "grid", gridTemplateColumns: "auto 1fr auto auto", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: `1px solid ${T.border}` }}>
-                <span aria-hidden="true" style={{ width: 10, height: 10, transform: "rotate(45deg)", background: T.good }} />
-                <div style={{ minWidth: 0 }}><div style={{ fontSize: 15, fontWeight: 600, textDecoration: "line-through", textDecorationColor: `${T.good}aa` }}>{d.name}</div><div style={{ fontSize: 12.5, color: T.muted }}>{d.date.slice(8)}/{d.date.slice(5, 7)}/{d.date.slice(2, 4)}{d.how ? ` · ${d.how}` : ""}</div></div>
-                <span style={{ ...cxMono, fontSize: 13 }}>{brl(d.orig)}</span>
-                <button aria-label={`Apagar ${d.name}`} onClick={() => fin.setCmd({ settled: list.filter((x) => x.id !== d.id) })} style={{ background: "none", border: "none", color: T.muted, fontSize: 18, minWidth: 40, minHeight: 40, cursor: "pointer" }}>×</button>
-              </div>
-            ))}
-          </div>
-        </>
-      ) : <div style={{ fontSize: 14, color: T.muted }}>Registre as dívidas que você já quitou. É o histórico da guerra: quanto devia, quanto pagou e quanto de juros custou.</div>}
-      {f ? (
-        <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-          {[["Nome", "name", "Cheque especial BB", "text"], ["Quanto devia", "orig", "R$ 0,00", "decimal"], ["Quanto pagou no total", "paid", "R$ 0,00", "decimal"], ["Como quitou", "how", "dinheiro, acordo, bem", "text"]].map(([t, k, ph, im]) => (
-            <label key={k} style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: T.muted, minWidth: 0 }}>{t}
-              <input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} inputMode={im} placeholder={ph} style={{ ...inputStyle, width: "100%" }} />
-            </label>
-          ))}
-          <label style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: T.muted }}>Quando quitou
-            <input type="date" value={f.date} max={today} onChange={(e) => setF({ ...f, date: e.target.value })} style={{ ...inputStyle, width: "100%", colorScheme: T.light ? "light" : "dark" }} />
-          </label>
-          <button onClick={save} style={{ ...btnPrimary, minHeight: 46 }}>Salvar</button>
-          <button onClick={() => setF(null)} style={{ ...cxGhost, minHeight: 46 }}>Cancelar</button>
-        </div>
-      ) : <button onClick={() => setF({ name: "", orig: "", paid: "", how: "", date: today })} style={{ ...cxGhost, marginTop: 10, minHeight: 44 }}>+ Registrar dívida quitada</button>}
-    </Section>
-  );
-}
-
-/* ----- AJUSTES DO COMANDO ----- */
-function CaixaAjustes({ m, finance, fin, onClose }) {
-  const plan = finance.plan || {};
-  const fmt = (v) => (v > 0 ? String(v).replace(".", ",") : "");
-  const [mode, setMode] = useState(m.cmd.incomeMode || "variavel");
-  const [v, setV] = useState({ floor: fmt(m.cmd.incomeFloor), income: fmt(plan.income), debt: fmt(plan.debtBudget), reserve: fmt(plan.reserveMonthly), varGoal: fmt(m.cmd.varGoal), free: fmt(m.cmd.free), hours: String(m.cmd.hours || 180), big: String(m.cmd.bigLimit || 100) });
-  const [prov, setProv] = useState(m.cmd.provisions || []);
-  const [np, setNp] = useState({ name: "", amount: "" });
-  const [done, setDone] = useState("");
-  const save = () => {
-    const n = (k) => { const x = parseMoney(v[k]); return x > 0 ? x : 0; };
-    fin.setPlan({ income: n("income"), debtBudget: n("debt"), reserveMonthly: n("reserve") });
-    fin.setCmd({ incomeMode: mode, incomeFloor: n("floor"), varGoal: n("varGoal"), free: n("free"), hours: Math.max(1, Math.round(Number(v.hours) || 180)), bigLimit: Math.max(1, n("big") || 100), provisions: prov });
-    setDone("Salvo."); if (onClose) setTimeout(onClose, 400);
-  };
-  const field = (t, k, hint) => (
-    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13.5, color: T.text, minWidth: 0 }}>{t}
-      <input value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} inputMode="decimal" placeholder="R$ 0,00" style={{ ...inputStyle, width: "100%" }} />
-      {hint && <span style={{ fontSize: 12, color: T.muted }}>{hint}</span>}
-    </label>
-  );
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 12 }}>
-      <div role="group" aria-label="Tipo de renda" style={{ display: "flex", gap: 6 }}>
-        {[["variavel", "Renda variável"], ["fixa", "Renda fixa"]].map(([k, t]) => (
-          <button key={k} onClick={() => setMode(k)} aria-pressed={mode === k} style={{ flex: 1, minHeight: 44, background: mode === k ? T.panel2 : "transparent", border: `1px solid ${mode === k ? T.accent : T.border}`, color: mode === k ? T.text : T.muted, fontFamily: F.ui, fontSize: 14, fontWeight: 700, cursor: "pointer" }}>{t}</button>
-        ))}
-      </div>
-      {mode === "fixa"
-        ? field("Renda líquida do mês", "income", "Italac + escritório + outras, já descontado")
-        : <>
-            {field("Mínimo que entra com certeza (opcional)", "floor", m.incomeHist.length ? `Últimos meses: ${m.incomeHist.map((x) => `${monthShort(x.k)} ${brl(x.v)}`).join(" · ")}. Vazio = usa o menor deles.` : "Ex.: salário-base. Vazio = usa o menor mês registrado.")}
-            {!m.incomeHist.length && field("Estimativa enquanto não há histórico", "income", "Seja conservador: use um mês fraco.")}
-          </>}
-      {field("Pagamento da dívida por mês", "debt", m.interestMonth > 0 ? `Juros hoje: ${brl(m.interestMonth)}/mês. Abaixo disso a dívida não cai.` : "Quanto vai para a dívida todo mês")}
-      {field("Reserva por mês", "reserve", m.debtTotal > 0 ? "Com dívida de cartão: pouco, só até 1 mês de custo." : "Para a Caixinha")}
-      {field("Meta de variáveis no mês", "varGoal", m.typical > 0 ? `Seu típico: ${brl(m.typical)}. Meta ambiciosa: ${brl(round2(m.typical * 0.8))} (−20%). Vazio = automático.` : "Mercado, combustível, comida fora. Vazio = automático quando houver histórico.")}
-      {field("Livre sem culpa no mês", "free", "Pequeno e fixo. Cortar tudo gera rebote.")}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13.5, minWidth: 0 }}>Horas de trabalho no mês
-          <input value={v.hours} onChange={(e) => setV({ ...v, hours: e.target.value })} inputMode="numeric" style={{ ...inputStyle, width: "100%" }} />
-        </label>
-        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13.5, minWidth: 0 }}>Gasto grande a partir de
-          <input value={v.big} onChange={(e) => setV({ ...v, big: e.target.value })} inputMode="decimal" style={{ ...inputStyle, width: "100%" }} />
-        </label>
-      </div>
-      <div>
-        <div style={{ fontSize: 13.5, marginBottom: 6 }}>Provisões: gastos do ano que não são todo mês</div>
-        {prov.map((p) => (
-          <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: `1px solid ${T.border}` }}>
-            <span style={{ flex: 1, fontSize: 14 }}>{p.name}</span><span style={{ ...cxMono, fontSize: 13 }}>{brl(p.amount)}/ano</span>
-            <button aria-label={`Remover ${p.name}`} onClick={() => setProv(prov.filter((x) => x.id !== p.id))} style={{ background: "none", border: "none", color: T.muted, fontSize: 18, minWidth: 40, minHeight: 40, cursor: "pointer" }}>×</button>
-          </div>
-        ))}
-        <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-          <input value={np.name} onChange={(e) => setNp({ ...np, name: e.target.value })} placeholder="IPVA da moto" aria-label="Nome da provisão" style={{ ...inputStyle }} />
-          <input value={np.amount} onChange={(e) => setNp({ ...np, amount: e.target.value })} inputMode="decimal" placeholder="R$/ano" aria-label="Valor por ano" style={{ ...inputStyle, flex: "0 0 96px" }} />
-          <button onClick={() => { const a = parseMoney(np.amount); if (np.name.trim() && a > 0) { setProv([...prov, { id: cxId(), name: np.name.trim(), amount: a }]); setNp({ name: "", amount: "" }); } }} style={{ ...cxGhost, flex: "0 0 52px", minHeight: 44 }} aria-label="Adicionar provisão">+</button>
-        </div>
-      </div>
-      <button onClick={save} style={{ ...btnPrimary, minHeight: 48 }}>Salvar ajustes</button>
-      {done && <div role="status" style={{ color: T.good, fontSize: 14 }}>{done}</div>}
-    </div>
-  );
-}
-
-/* custo de oportunidade dentro do lançamento */
-function CxOppLine({ finance, today, value }) {
-  const o = cxOpportunity(finance, today, value);
-  if (!o || (o.hours == null && o.delay == null && o.after == null)) return null;
-  const row = (t, val, col) => <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 14 }}><span>{t}</span><b style={{ ...cxMono, color: col || T.text }}>{val}</b></div>;
-  return (
-    <div data-pn="" style={{ marginTop: 10, padding: "9px 11px", border: `1px solid ${T.danger}66`, background: "rgba(255,83,104,.06)" }}>
-      <div style={{ ...cxLbl, color: T.bad || T.danger, marginBottom: 4 }}>Custo de oportunidade</div>
-      {o.hours != null && row("Em horas de trabalho", `${o.hours.toFixed(1).replace(".", ",")} h`)}
-      {o.delay != null && row(`Atrasa ${o.delayWhat} em`, `${o.delay < 1 ? "menos de 1" : Math.round(o.delay)} ${Math.round(o.delay) === 1 || o.delay < 1 ? "dia" : "dias"}`, T.bad || T.danger)}
-      {o.after != null && row("Livre hoje passa para", o.after[0] === o.after[1] ? `R$ ${o.after[1]}` : `R$ ${o.after[0]} – ${o.after[1]}`)}
-      {o.big && <div style={{ fontSize: 12.5, color: T.gold, marginTop: 4 }}>Gasto grande: se não for necessidade, espere 24 h antes de comprar.</div>}
-    </div>
-  );
-}
-
-/* tela inteira do Caixa: comando em cima, arquivo fechado embaixo */
-function CaixaCommand({ finance, fin, today }) {
-  const m = caixaModel(finance, today);
-  const [setup, setSetup] = useState(false);
-  const setupRef = useRef(null);
-  const openSetup = () => { setSetup(true); setTimeout(() => { try { setupRef.current && setupRef.current.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { /* ok */ } }, 50); };
-  return (
-    <>
-      <CaixaComando m={m} onSetup={openSetup} />
-      <DueStrip finance={finance} today={today} fin={fin} />
-      <CaixaInimigo m={m} finance={finance} today={today} fin={fin} />
-      <CaixaCascata m={m} onSetup={openSetup} />
-      <CaixaPrevisao m={m} finance={finance} today={today} />
-      <CaixaDerrotados m={m} fin={fin} today={today} />
-      <div ref={setupRef}>
-        {setup ? (
-          <Section title="Ajustes do comando" accent={T.accent}>
-            <CaixaAjustes m={m} finance={finance} fin={fin} onClose={() => setSetup(false)} />
-          </Section>
-        ) : (
-          <button onClick={openSetup} data-pn="" style={{ marginTop: 18, width: "100%", minHeight: 48, background: T.panel, border: `1px solid ${T.border}`, color: T.accentSoft, fontFamily: F.ui, fontSize: 13.5, fontWeight: 700, letterSpacing: "0.18em", textTransform: "uppercase", cursor: "pointer" }}>Ajustes do comando</button>
-        )}
-      </div>
-    </>
   );
 }
 
@@ -8327,14 +7596,496 @@ function TradingTab({ trading, trd, today }) {
   );
 }
 
+/* ==================== CAIXA v69: uma tela só, cada bloco abre o seu detalhe ====================
+   Um modelo só. O cartão é dinheiro já gasto: a fatura sai do Livre no dia da compra.
+   Configuração em finance.cmd.cx2 (saldo informado, dia do salário, colchão, plano, ações). */
+const CX2_ACOES = [
+  { id: 1, t: "Vender a CG 150 até 10/12 — cobre a fatura" },
+  { id: 2, t: "Reduzir o limite do Nubank no app" },
+  { id: 3, t: "Pôr categoria nos gastos de novembro (quase tudo está em Outros)" },
+];
+const CX2_DEF = { saldo: null, saldoDate: null, payDay: null, colchao: 300, peak: 0, plano: { nome: "Venda da CG 150", valor: 8600, ate: "2026-12-10", feito: false } };
+function cx2Of(fin) {
+  const c = (fin.cmd && fin.cmd.cx2) || {};
+  return { ...CX2_DEF, ...c, plano: { ...CX2_DEF.plano, ...(c.plano || {}) }, acoes: Array.isArray(c.acoes) ? c.acoes : CX2_ACOES };
+}
+const cx2Pix = (e) => /pix no cr[ée]dito/i.test(e.note || "");
+const cx2Inst = (e) => { const m = /^(\d+)\/(\d+)$/.exec(e.inst || ""); return m ? { k: Number(m[1]), n: Number(m[2]) } : null; };
+/* compra nova: gasto de verdade naquele dia (sem parcela antiga, antecipação ou ajuste de centavos) */
+const cx2New = (e) => { const p = cx2Inst(e); return isSpend(e) && !e.antecipada && !(p && p.k > 1) && !/^ajuste de centavos/i.test(e.note || ""); };
+/* juros e IOF embutidos no Pix no crédito, pela simulação do Nubank (R$ 100: 1x 108,40 · 2x 116,72 · 5x 126,30) */
+const cx2PixCost = (e) => { const p = cx2Inst(e); const n = p ? p.n : 1; const m = { 1: 0.084, 2: 0.1672, 3: 0.1991, 4: 0.231, 5: 0.263 }[n] || 0.263 + (n - 5) * 0.0319; return e.amount * (m / (1 + m)); };
+const cx2Days = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 86400000);
+const cx2Short = (k) => `${k.slice(8)}/${k.slice(5, 7)}`;
+const cx2Brl0 = (n) => `${n < 0 ? "−" : ""}R$ ${Math.abs(Math.round(n)).toLocaleString("pt-BR")}`;
+function cx2NextPay(today, payDay) {
+  if (!(payDay >= 1)) return null;
+  const mk = today.slice(0, 7);
+  const here = `${mk}-${String(Math.min(payDay, daysIn(mk))).padStart(2, "0")}`;
+  if (here > today) return here;
+  const nk = addMonthsKey(mk, 1);
+  return `${nk}-${String(Math.min(payDay, daysIn(nk))).padStart(2, "0")}`;
+}
+
+function cx2Model(fin, today) {
+  const c = cx2Of(fin);
+  const card = (fin.cards || [])[0] || null;
+  const week = addDays(today, -6);
+  const novas7 = fin.entries.filter((e) => cx2New(e) && e.date >= week && e.date <= today);
+  const ritmo = round2(novas7.reduce((a, e) => a + e.amount, 0) / 7);
+  const ritmoCard = round2(novas7.filter((e) => e.cardId).reduce((a, e) => a + e.amount, 0) / 7);
+
+  /* cartão */
+  let fat = null, used = 0;
+  (fin.cards || []).forEach((cd) => { used = round2(used + cardSummary(fin, cd, today).used); });
+  if (card) {
+    const sm = cardSummary(fin, card, today);
+    const unpaid = sm.invoices.filter((i) => !i.paid && i.total > 0);
+    const due = unpaid.find((i) => i.closed) || null;
+    const open = sm.invoices.find((i) => i.key === sm.current) || { key: sm.current, total: 0, due: invoiceDueDate(card, sm.current), closed: false };
+    const show = due || open;
+    const closeDate = invoiceCloseDate(card, open.key);
+    const toClose = Math.max(0, cx2Days(today, closeDate));
+    const proj = round2(open.total + ritmoCard * toClose);
+    const list = fin.entries.filter((e) => e.cardId === card.id && !e.cardPayment && e.invoice === show.key);
+    const pix = list.filter(cx2Pix);
+    const sumL = (l) => round2(l.reduce((a, e) => a + e.amount, 0));
+    const antecip = list.filter((e) => e.antecipada);
+    const antigas = list.filter((e) => { const p = cx2Inst(e); return p && p.k > 1 && !e.antecipada; });
+    fat = {
+      card, show, isDue: !!due, open, closeDate, toClose, proj, limit: card.limit || 0, used: sm.used,
+      pixN: pix.length, pix: sumL(pix), pixCost: round2(pix.reduce((a, e) => a + cx2PixCost(e), 0)),
+      antecip: sumL(antecip), antigas: sumL(antigas), novas: round2(sumL(list) - sumL(antecip) - sumL(antigas)),
+      next: unpaid.filter((i) => i.key > show.key).map((i) => ({ key: i.key, total: i.total })),
+    };
+  }
+  const debts = round2((fin.debts || []).reduce((a, d) => a + (d.balance || 0), 0));
+  const dt = round2(used + debts);
+  const peak = Math.max(c.peak || 0, dt);
+
+  /* plano que cobre a dívida (venda da moto) */
+  const plano = c.plano && c.plano.valor > 0 && !c.plano.feito ? c.plano : null;
+  const planoVivo = plano && (!plano.ate || plano.ate >= today);
+
+  /* Livre hoje */
+  const nextPay = cx2NextPay(today, Number(c.payDay));
+  let livre = null, parts = null;
+  if (c.saldo != null && nextPay) {
+    const since = c.saldoDate || today;
+    const mov = fin.entries.filter((e) => e.accountId && e.date > since && e.type !== "transfer").reduce((a, e) => a + (e.type === "in" ? e.amount : -e.amount), 0);
+    const S = round2(Number(c.saldo) + mov);
+    const D = Math.max(1, cx2Days(today, nextPay));
+    const mk = today.slice(0, 7);
+    const recs = [...recurringStatus(fin, mk, today).filter((r) => !r.done && r.due >= Number(today.slice(8))).map((r) => ({ ...r, date: `${mk}-${String(r.due).padStart(2, "0")}` })),
+      ...(nextPay.slice(0, 7) !== mk ? recurringStatus(fin, nextPay.slice(0, 7), today).filter((r) => !r.done).map((r) => ({ ...r, date: `${nextPay.slice(0, 7)}-${String(r.due).padStart(2, "0")}` })) : [])]
+      .filter((r) => r.date < nextPay && !r.cardId);
+    const C = round2(recs.reduce((a, r) => a + (r.amount || 0), 0));
+    const cardOwed = fat ? round2((fat.isDue ? fat.show.total : 0) + fat.open.total) : 0;
+    const P = planoVivo ? Math.min(cardOwed, plano.valor) : 0;
+    const T2 = round2(cardOwed - P);
+    const B = Number(c.colchao) || 0;
+    livre = Math.floor((S - C - T2 - B) / D / 5) * 5;
+    if (S - C - T2 - B < 0) livre = Math.floor((S - C - T2 - B) / D);
+    parts = { S, C, T: T2, P, B, D, nextPay };
+  }
+
+  /* mês */
+  const mk = today.slice(0, 7);
+  const novasMes = fin.entries.filter((e) => cx2New(e) && e.date.slice(0, 7) === mk);
+  const byCat = {};
+  novasMes.forEach((e) => { byCat[e.cat] = round2((byCat[e.cat] || 0) + e.amount); });
+  const acao = c.acoes.find((a) => !a.done) || null;
+  return {
+    c, ritmo, ritmoCard, fat, dt, debts, peak, plano, planoVivo, livre, parts,
+    mes: { total: round2(novasMes.reduce((a, e) => a + e.amount, 0)), pixN: novasMes.filter(cx2Pix).length, n: novasMes.length, byCat: Object.entries(byCat).sort((a, b) => b[1] - a[1]) },
+    acao,
+  };
+}
+
+/* ----- peças ----- */
+function Cx2Bar({ parts, h = 7 }) {
+  return (
+    <div style={{ height: h, background: T.track, position: "relative", overflow: "hidden", marginTop: 8 }}>
+      {parts.map((p, i) => <div key={i} style={{ position: "absolute", top: 0, bottom: 0, left: `${Math.max(0, Math.min(100, p.from))}%`, width: `${Math.max(0, Math.min(100, p.to) - Math.max(0, p.from))}%`, background: p.color }} />)}
+    </div>
+  );
+}
+function Cx2Tile({ label, value, valueColor, sub, bar, go = "ABRIR ›", onClick, wide }) {
+  return (
+    <button onClick={onClick} data-pn=""
+      style={{ gridColumn: wide ? "1 / -1" : undefined, minHeight: 132, display: "flex", flexDirection: "column", alignItems: "stretch", textAlign: "left", padding: "12px 12px 10px", background: T.panel, border: `1px solid ${T.border}`, color: T.text, fontFamily: F.ui, cursor: "pointer", minWidth: 0 }}>
+      <span style={cxLbl}>{label}</span>
+      <span style={{ ...cxMono, fontFamily: F.display, fontSize: 27, fontWeight: 700, lineHeight: 1.05, marginTop: 6, color: valueColor || T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{value}</span>
+      <span style={{ fontSize: 13, color: T.muted, marginTop: 4, lineHeight: 1.25 }}>{sub}</span>
+      {bar}
+      <span style={{ marginTop: "auto", paddingTop: 8, fontSize: 12, fontWeight: 700, letterSpacing: "0.14em", color: T.accentSoft }}>{go}</span>
+    </button>
+  );
+}
+function Cx2Row({ k, v, vColor, sub }) {
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, padding: "9px 0", borderTop: `1px solid ${T.border}66`, fontSize: 15 }}>
+      <span style={{ color: T.muted, minWidth: 0 }}>{k}{sub && <span style={{ display: "block", fontSize: 12.5 }}>{sub}</span>}</span>
+      <b style={{ ...cxMono, color: vColor || T.text, whiteSpace: "nowrap", fontWeight: 700 }}>{v}</b>
+    </div>
+  );
+}
+const cx2Big = (color) => ({ ...cxMono, fontFamily: F.display, fontSize: 40, fontWeight: 700, lineHeight: 1, color: color || T.text });
+
+/* ----- tela principal ----- */
+function CaixaV2({ finance, fin, today, onLancar }) {
+  const m = cx2Model(finance, today);
+  const [open, setOpenRaw] = useState(null);
+  const [tab, setTab] = useState("extrato");
+  const saveC = (patch) => { const cur = (finance.cmd && finance.cmd.cx2) || {}; fin.setCmd({ cx2: { ...cur, ...patch } }); };
+  /* o pico da dívida fica guardado para medir quanto já foi derrotado */
+  useEffect(() => { if (m.dt > (m.c.peak || 0)) saveC({ peak: m.dt }); }, [m.dt]);
+  /* o Voltar do celular fecha o detalhe */
+  useEffect(() => {
+    if (!open) return undefined;
+    let popped = false;
+    try { window.history.pushState({ rbCx2: 1 }, ""); } catch (e) { /* sem histórico */ }
+    const onPop = () => { popped = true; setOpenRaw(null); };
+    window.addEventListener("popstate", onPop);
+    try { window.scrollTo(0, 0); } catch (e) { /* ignora */ }
+    return () => { window.removeEventListener("popstate", onPop); if (!popped) { try { if (window.history.state && window.history.state.rbCx2) window.history.back(); } catch (e) { /* ignora */ } } };
+  }, [open]);
+  const go = (k, t) => { if (t) setTab(t); setOpenRaw(k); };
+  const back = () => setOpenRaw(null);
+
+  if (open) {
+    const titles = { livre: "Livre hoje", fatura: m.fat && m.fat.isDue ? "Fatura a pagar" : "Fatura", inimigo: "Inimigo", det: "Detalhes" };
+    return (
+      <div className="cx-rise">
+        <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "2px 0 12px" }}>
+          <button onClick={back} style={{ minHeight: 42, padding: "0 14px", background: "none", border: `1px solid ${T.border}`, color: T.accentSoft, fontFamily: F.ui, fontWeight: 700, fontSize: 14, letterSpacing: "0.08em", cursor: "pointer" }}>‹ VOLTAR</button>
+          <span style={{ ...cxLbl, flex: 1, textAlign: "right" }}>{titles[open]}</span>
+        </div>
+        {open === "livre" && <Cx2Livre m={m} finance={finance} today={today} go={go} />}
+        {open === "fatura" && <Cx2Fatura m={m} fin={fin} today={today} />}
+        {open === "inimigo" && <Cx2Inimigo m={m} go={go} />}
+        {open === "det" && <Cx2Detalhes m={m} finance={finance} fin={fin} today={today} tab={tab} setTab={setTab} saveC={saveC} />}
+      </div>
+    );
+  }
+
+  const f = m.fat;
+  const livreOk = m.livre != null;
+  const ritmoPct = livreOk && m.ritmo > 0 ? Math.max(4, Math.min(100, (Math.max(0, m.livre) / m.ritmo) * 100)) : 100;
+  const dPct = m.peak > 0 ? Math.round(((m.peak - m.dt) / m.peak) * 100) : 0;
+  return (
+    <div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <Cx2Tile label="Livre hoje" onClick={() => (livreOk ? go("livre") : go("det", "ajustes"))}
+          value={livreOk ? <>{cx2Brl0(m.livre)}<span style={{ fontSize: 15 }}>/dia</span></> : "—"} valueColor={livreOk ? (m.livre < 0 ? T.danger : T.accent) : T.muted}
+          sub={livreOk ? <>ritmo: <b style={{ color: m.ritmo > Math.max(0, m.livre) ? T.danger : T.good }}>{cx2Brl0(m.ritmo)}/dia</b></> : "informe o saldo e o dia do salário"}
+          bar={livreOk ? <Cx2Bar parts={[{ from: 0, to: ritmoPct, color: T.accent }, { from: ritmoPct, to: 100, color: m.ritmo > Math.max(0, m.livre) ? T.danger : T.track }]} /> : null}
+          go={livreOk ? "ABRIR ›" : "CONFIGURAR ›"} />
+        {f ? (
+          <Cx2Tile label={f.isDue ? `A pagar · vence ${cx2Short(f.show.due)}` : `Fatura ${monthShort(f.show.key)}`} onClick={() => go("fatura")}
+            value={cx2Brl0(f.show.total)} valueColor={f.isDue ? (f.show.overdue ? T.danger : T.gold) : T.text}
+            sub={f.isDue ? (f.show.overdue ? "ATRASADA" : `próxima: ${cx2Brl0(f.open.total)}`) : <>fecha {cx2Short(f.closeDate)} · vai a <b style={{ color: f.proj > f.limit * 0.9 ? T.danger : T.text }}>{cx2Brl0(f.proj)}</b></>}
+            bar={<Cx2Bar parts={[{ from: 0, to: f.limit ? (f.show.total / f.limit) * 100 : 0, color: T.gold }, ...(!f.isDue && f.limit ? [{ from: (f.show.total / f.limit) * 100, to: (f.proj / f.limit) * 100, color: `${T.danger}aa` }] : [])]} />} />
+        ) : (
+          <Cx2Tile label="Cartão" value="—" valueColor={T.muted} sub="nenhum cartão cadastrado" go="CADASTRAR ›" onClick={() => go("det", "contas")} />
+        )}
+        <Cx2Tile label="Inimigo" onClick={() => go("inimigo")} value={cx2Brl0(m.dt)} valueColor={m.dt > 0 ? T.danger : T.good}
+          sub={m.dt > 0 ? <>dívida total<br />{dPct}% derrotado</> : "nenhuma dívida"} bar={m.dt > 0 ? <Cx2Bar parts={[{ from: 0, to: 100 - dPct, color: T.danger }]} /> : null} />
+        <Cx2Tile label={`Mês · ${monthShort(today.slice(0, 7))}`} onClick={() => go("det", "extrato")} value={cx2Brl0(m.mes.total)}
+          sub={<>compras novas<br />{m.mes.pixN > 0 ? <b style={{ color: T.gold }}>{m.mes.pixN} Pix no crédito</b> : "nenhum Pix no crédito"}</>} />
+      </div>
+
+      <div data-pn="" style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 8, padding: "10px 12px", background: T.panel, border: `1px solid ${T.gold}88` }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={cxLbl}>Próxima ação</div>
+          <div style={{ fontSize: 15.5, lineHeight: 1.25, marginTop: 2, color: m.acao ? T.gold : T.muted, fontWeight: 600 }}>{m.acao ? m.acao.t : "Nada pendente. Adicione em Ajustes."}</div>
+        </div>
+        {m.acao && <button onClick={() => saveC({ acoes: m.c.acoes.map((a) => (a.id === m.acao.id ? { ...a, done: true, doneAt: today } : a)) })}
+          style={{ minHeight: 44, padding: "0 14px", background: "rgba(255,201,92,0.08)", border: `1px solid ${T.gold}`, color: T.gold, fontFamily: F.ui, fontWeight: 700, fontSize: 14, letterSpacing: "0.1em", cursor: "pointer" }}>FEITO</button>}
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginTop: 8 }}>
+        {[["extrato", "≡", "Extrato"], ["categorias", "◔", "Categorias"], ["contas", "▣", "Contas"], ["ajustes", "⚙", "Ajustes"]].map(([k, ic, lb]) => (
+          <button key={k} onClick={() => go("det", k)} style={{ minHeight: 54, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, background: T.panel2, border: `1px solid ${T.border}`, color: T.accentSoft, fontFamily: F.ui, fontWeight: 700, fontSize: 12, letterSpacing: "0.06em", cursor: "pointer" }}>
+            <span aria-hidden="true" style={{ fontSize: 17 }}>{ic}</span>{lb.toUpperCase()}
+          </button>
+        ))}
+      </div>
+
+      <button onClick={onLancar} style={{ width: "100%", minHeight: 52, marginTop: 10, background: T.accent, color: T.onAccent || "#04121f", border: "none", fontFamily: F.ui, fontWeight: 700, fontSize: 18, letterSpacing: "0.2em", cursor: "pointer", boxShadow: `0 0 22px ${T.accent}55` }}>+ LANÇAR</button>
+    </div>
+  );
+}
+
+/* ----- detalhes ----- */
+function Cx2Livre({ m, finance, today, go }) {
+  const p = m.parts;
+  const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+  const vals = days.map((d) => round2(finance.entries.filter((e) => cx2New(e) && e.date === d).reduce((a, e) => a + e.amount, 0)));
+  const max = Math.max(1, ...vals, Math.max(0, m.livre));
+  return (
+    <>
+      <div data-pn="" style={{ padding: "16px 14px", background: T.panel, border: `1px solid ${T.border}`, textAlign: "center" }}>
+        <div style={cxLbl}>Pode gastar hoje</div>
+        <div style={{ ...cx2Big(m.livre < 0 ? T.danger : T.accent), fontSize: 54, marginTop: 6 }}>{cx2Brl0(m.livre)}<span style={{ fontSize: 20 }}>/dia</span></div>
+        <div style={{ fontSize: 14, color: T.muted, marginTop: 6 }}>até o salário de {cx2Short(p.nextPay)} · {p.D} dia{p.D > 1 ? "s" : ""}</div>
+        {m.livre < 0 && <div style={{ fontSize: 14, color: T.danger, marginTop: 6 }}>Negativo: você está gastando o próximo salário.</div>}
+      </div>
+      <div style={{ marginTop: 6 }}>
+        <Cx2Row k="Saldo da conta" sub={m.c.saldoDate ? `informado em ${cx2Short(m.c.saldoDate)} + o que entrou e saiu depois` : null} v={brl(p.S)} />
+        <Cx2Row k="− contas fixas até o salário" v={brl(p.C)} />
+        <Cx2Row k="− cartão (fatura aberta e a pagar)" sub={p.P > 0 ? `já descontado ${brl(p.P)} do plano: ${m.plano.nome}` : null} v={brl(p.T)} />
+        <Cx2Row k="− colchão" v={brl(p.B)} />
+        <Cx2Row k="÷ dias até o salário" v={String(p.D)} />
+      </div>
+      <div style={{ ...cxLbl, marginTop: 16 }}>Seu gasto por dia · últimos 7 · média {cx2Brl0(m.ritmo)}</div>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 5, height: 96, marginTop: 10, position: "relative" }}>
+        {m.livre > 0 && <div style={{ position: "absolute", left: 0, right: 0, bottom: `${(m.livre / max) * 100}%`, borderTop: `1px dashed ${T.accent}`, pointerEvents: "none" }} />}
+        {vals.map((v, i) => (
+          <div key={i} style={{ flex: 1, height: `${Math.max(2, (v / max) * 100)}%`, background: v > Math.max(0, m.livre) ? T.danger : T.accent, opacity: 0.88 }} title={brl(v)} />
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 5, marginTop: 4 }}>{days.map((d) => <span key={d} style={{ flex: 1, textAlign: "center", fontSize: 11, color: T.muted }}>{d.slice(8)}</span>)}</div>
+      <button onClick={() => go("det", "ajustes")} style={{ marginTop: 14, width: "100%", minHeight: 44, background: "none", border: `1px solid ${T.border}`, color: T.accentSoft, fontFamily: F.ui, fontWeight: 700, fontSize: 14, cursor: "pointer" }}>Atualizar saldo e salário</button>
+    </>
+  );
+}
+
+function Cx2Fatura({ m, fin, today }) {
+  const f = m.fat;
+  const [armed, setArmed] = useState(false);
+  if (!f) return null;
+  const s = f.show;
+  return (
+    <>
+      <div style={cx2Big(s.overdue ? T.danger : T.text)}>{brl(s.total)}</div>
+      <div style={{ fontSize: 14.5, color: T.muted, marginTop: 6 }}>
+        {f.isDue ? <>fatura de {monthShort(s.key)} · {s.overdue ? <b style={{ color: T.danger }}>venceu {cx2Short(s.due)}</b> : <>vence {cx2Short(s.due)}</>}</> : <>fecha {cx2Short(f.closeDate)} · vence {cx2Short(s.due)}</>} · limite {brl(f.limit)}
+      </div>
+      {!f.isDue && (
+        <>
+          <Cx2Bar h={9} parts={[{ from: 0, to: f.limit ? (s.total / f.limit) * 100 : 0, color: T.gold }, { from: f.limit ? (s.total / f.limit) * 100 : 0, to: f.limit ? (f.proj / f.limit) * 100 : 0, color: `${T.danger}aa` }]} />
+          <div style={{ fontSize: 14, marginTop: 6 }}>No seu ritmo ({cx2Brl0(m.ritmoCard)}/dia no cartão) fecha em <b style={{ color: f.proj > f.limit * 0.9 ? T.danger : T.text }}>≈ {brl(f.proj)}</b>{f.proj > f.limit ? " — passa do limite" : ""}</div>
+        </>
+      )}
+      <div style={{ marginTop: 8 }}>
+        {f.pixN > 0 && <Cx2Row k={`Pix no crédito (${f.pixN})`} sub={`≈ ${brl(f.pixCost)} disso é juros e IOF`} v={brl(f.pix)} vColor={T.gold} />}
+        <Cx2Row k="Compras do ciclo" v={brl(f.novas)} />
+        {f.antecip > 0 && <Cx2Row k="Parcelas antecipadas" v={brl(f.antecip)} />}
+        {f.antigas > 0 && <Cx2Row k="Parcelas de compras antigas" v={brl(f.antigas)} />}
+        {f.isDue && <Cx2Row k={`Fatura aberta (${monthShort(f.open.key)})`} v={brl(f.open.total)} />}
+      </div>
+      {f.next.length > 0 && (
+        <>
+          <div style={{ ...cxLbl, marginTop: 14 }}>Já comprometido nas próximas</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+            {f.next.map((n) => <span key={n.key} style={{ padding: "6px 9px", border: `1px solid ${T.border}`, fontSize: 13.5 }}>{monthShort(n.key)} <b style={cxMono}>{cx2Brl0(n.total)}</b></span>)}
+          </div>
+        </>
+      )}
+      {armed ? (
+        <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+          <button onClick={() => { fin.payInvoice(f.card.id, s.key, s.total, today); setArmed(false); }} style={{ flex: 1, minHeight: 48, background: T.good, color: "#04121f", border: "none", fontFamily: F.ui, fontWeight: 700, fontSize: 15, cursor: "pointer" }}>Confirmar: paguei {brl(s.total)}</button>
+          <button onClick={() => setArmed(false)} style={{ minHeight: 48, padding: "0 14px", background: "none", border: `1px solid ${T.border}`, color: T.muted, fontFamily: F.ui, fontSize: 14, cursor: "pointer" }}>Cancelar</button>
+        </div>
+      ) : (
+        <button onClick={() => setArmed(true)} style={{ width: "100%", minHeight: 48, marginTop: 14, background: "rgba(94,234,212,0.08)", border: `1px solid ${T.good}`, color: T.good, fontFamily: F.ui, fontWeight: 700, fontSize: 15, letterSpacing: "0.12em", cursor: "pointer" }}>PAGUEI ESTA FATURA</button>
+      )}
+    </>
+  );
+}
+
+function Cx2Inimigo({ m, go }) {
+  const dPct = m.peak > 0 ? Math.round(((m.peak - m.dt) / m.peak) * 100) : 0;
+  const f = m.fat;
+  return (
+    <>
+      <div style={cx2Big(m.dt > 0 ? T.danger : T.good)}>{brl(m.dt)}</div>
+      <div style={{ fontSize: 14.5, color: T.muted, marginTop: 6 }}>{m.dt > 0 ? `tudo o que você deve · ${dPct}% derrotado (pico ${brl(m.peak)})` : "nenhuma dívida aberta"}</div>
+      {m.dt > 0 && <Cx2Bar h={12} parts={[{ from: 0, to: m.peak ? (m.dt / m.peak) * 100 : 100, color: T.danger }, { from: m.peak ? (m.dt / m.peak) * 100 : 100, to: 100, color: T.good }]} />}
+      <div style={{ marginTop: 8 }}>
+        {f && f.isDue && <Cx2Row k={`Fatura a pagar (${monthShort(f.show.key)})`} v={brl(f.show.total)} />}
+        {f && <Cx2Row k={`Fatura aberta (${monthShort(f.open.key)})`} v={brl(f.open.total)} />}
+        {f && f.next.length > 0 && <Cx2Row k={`Parcelas até ${monthShort(f.next[f.next.length - 1].key)}`} v={brl(f.next.reduce((a, n) => a + n.total, 0))} />}
+        {m.debts > 0 && <Cx2Row k="Outras dívidas" v={brl(m.debts)} />}
+        {m.plano && <Cx2Row k={`${m.plano.nome} (plano${m.plano.ate ? ` até ${cx2Short(m.plano.ate)}` : ""})`} v={`− ${brl(m.plano.valor)}`} vColor={m.planoVivo ? T.good : T.danger} sub={m.planoVivo ? null : "prazo passou sem o dinheiro entrar"} />}
+        {m.plano && <Cx2Row k={m.plano.valor >= m.dt ? "Sobra depois do plano" : "Falta depois do plano"} v={brl(Math.abs(m.plano.valor - m.dt))} vColor={m.plano.valor >= m.dt ? T.good : T.danger} />}
+      </div>
+      <div data-pn="" style={{ marginTop: 14, padding: "12px", background: T.panel, border: `1px solid ${T.border}`, fontSize: 15, lineHeight: 1.4 }}>
+        <div style={{ ...cxLbl, marginBottom: 4 }}>Regras</div>
+        Nunca rotativo · zero Pix no crédito · nenhuma parcela nova até zerar
+      </div>
+      <button onClick={() => go("det", "ajustes")} style={{ marginTop: 10, width: "100%", minHeight: 44, background: "none", border: `1px solid ${T.border}`, color: T.accentSoft, fontFamily: F.ui, fontWeight: 700, fontSize: 14, cursor: "pointer" }}>Editar o plano</button>
+    </>
+  );
+}
+
+function Cx2Detalhes({ m, finance, fin, today, tab, setTab, saveC }) {
+  const tabs = [["extrato", "Extrato"], ["categorias", "Categorias"], ["contas", "Contas"], ["ajustes", "Ajustes"]];
+  return (
+    <>
+      <div role="tablist" style={{ display: "flex", border: `1px solid ${T.border}`, marginBottom: 12 }}>
+        {tabs.map(([k, lb]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+            style={{ flex: 1, minHeight: 42, background: tab === k ? `${T.accent}22` : "none", border: "none", color: tab === k ? T.accent : T.muted, fontFamily: F.ui, fontWeight: 700, fontSize: 12.5, letterSpacing: "0.08em", cursor: "pointer" }}>{lb.toUpperCase()}</button>
+        ))}
+      </div>
+      {tab === "extrato" && <Cx2Extrato finance={finance} fin={fin} today={today} />}
+      {tab === "categorias" && (
+        <>
+          <div style={cxLbl}>Compras novas de {monthShort(today.slice(0, 7))} por categoria · {brl(m.mes.total)}</div>
+          <div style={{ marginTop: 8 }}>
+            {m.mes.byCat.length === 0 && <div style={{ color: T.muted, fontSize: 14 }}>Nenhuma compra neste mês.</div>}
+            {m.mes.byCat.map(([cat, v]) => {
+              const pct = m.mes.total ? (v / m.mes.total) * 100 : 0;
+              return (
+                <div key={cat} style={{ marginBottom: 9 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14.5 }}><span>{CAT_ICON[cat] || "•"} {cat}{cat === "Outros" && pct > 40 ? <span style={{ color: T.gold }}> · sem categoria</span> : null}</span><b style={cxMono}>{brl(v)} · {Math.round(pct)}%</b></div>
+                  <Cx2Bar h={6} parts={[{ from: 0, to: pct, color: cat === "Outros" ? T.gold : T.accent }]} />
+                </div>
+              );
+            })}
+          </div>
+          <CategoryManager finance={finance} fin={fin} />
+        </>
+      )}
+      {tab === "contas" && (
+        <>
+          <AccountsPanel finance={finance} today={today} fin={fin} />
+          <CardsPanel finance={finance} today={today} fin={fin} />
+          <RecurringPanel finance={finance} viewMonth={today.slice(0, 7)} today={today} fin={fin} />
+        </>
+      )}
+      {tab === "ajustes" && <Cx2Ajustes m={m} today={today} saveC={saveC} />}
+    </>
+  );
+}
+
+function Cx2Extrato({ finance, fin, today }) {
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [openDay, setOpenDay] = useState(null);
+  const [edit, setEdit] = useState(false);
+  const list = finance.entries.filter((e) => e.date && e.date.slice(0, 7) === month && e.type !== "transfer").sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.id || 0) - (a.id || 0)));
+  const days = [];
+  list.forEach((e) => { const d = days[days.length - 1]; if (d && d.date === e.date) d.items.push(e); else days.push({ date: e.date, items: [e] }); });
+  const wd = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"];
+  const clean = (n) => (n || "").replace(/^Pix no Cr[ée]dito - /i, "").replace(/\s+-\s+\d+\/\d+$/, "");
+  const row = (e) => {
+    const p = cx2Inst(e);
+    const tag = e.cardPayment ? "pagamento de fatura" : e.antecipada ? "antecipada" : p && p.k > 1 ? `parcela ${e.inst}` : p ? `${p.n}x` : e.cardId ? "cartão" : e.type === "in" ? "entrada" : "conta";
+    return (
+      <div key={e.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "8px 0", borderTop: `1px solid ${T.border}55`, fontSize: 14.5 }}>
+        <span style={{ minWidth: 0 }}><span style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{clean(e.note) || e.cat}</span><span style={{ fontSize: 12, color: T.muted }}>{e.cat} · {tag}</span></span>
+        <b style={{ ...cxMono, whiteSpace: "nowrap", color: e.type === "in" ? T.good : T.text }}>{e.type === "in" ? "+" : ""}{brl(e.amount)}</b>
+      </div>
+    );
+  };
+  return (
+    <>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+        <button onClick={() => setMonth(addMonthsKey(month, -1))} aria-label="Mês anterior" style={{ minWidth: 44, minHeight: 40, background: "none", border: `1px solid ${T.border}`, color: T.accentSoft, cursor: "pointer", fontSize: 18 }}>‹</button>
+        <span style={{ flex: 1, textAlign: "center", fontWeight: 700, letterSpacing: "0.12em" }}>{monthLabel(month).toUpperCase()}</span>
+        <button onClick={() => setMonth(addMonthsKey(month, 1))} aria-label="Próximo mês" style={{ minWidth: 44, minHeight: 40, background: "none", border: `1px solid ${T.border}`, color: T.accentSoft, cursor: "pointer", fontSize: 18 }}>›</button>
+      </div>
+      {days.length === 0 && <div style={{ color: T.muted, fontSize: 14, padding: "12px 0" }}>Nada lançado neste mês.</div>}
+      {days.map((d) => {
+        const pix = d.items.filter(cx2Pix);
+        const other = d.items.filter((e) => !cx2Pix(e));
+        const tot = round2(d.items.filter((e) => isSpend(e)).reduce((a, e) => a + e.amount, 0));
+        const grouped = pix.length >= 3 && openDay !== d.date;
+        return (
+          <div key={d.date} style={{ marginTop: 10 }}>
+            <div style={{ ...cxLbl, display: "flex", justifyContent: "space-between" }}><span>{cx2Short(d.date)} · {wd[parseKey(d.date).getDay()]}</span>{tot > 0 && <span>{brl(tot)}</span>}</div>
+            {grouped ? (
+              <button onClick={() => setOpenDay(d.date)} style={{ width: "100%", display: "flex", justifyContent: "space-between", padding: "8px 0", background: "none", border: "none", borderTop: `1px solid ${T.border}55`, color: T.text, fontFamily: F.ui, fontSize: 14.5, cursor: "pointer", textAlign: "left" }}>
+                <span><span style={{ color: T.gold }}>Pix no crédito</span> · {pix.length} lançamentos ›</span><b style={cxMono}>{brl(round2(pix.reduce((a, e) => a + e.amount, 0)))}</b>
+              </button>
+            ) : pix.map(row)}
+            {other.map(row)}
+          </div>
+        );
+      })}
+      <button onClick={() => setEdit(!edit)} style={{ marginTop: 14, width: "100%", minHeight: 44, background: "none", border: `1px solid ${T.border}`, color: T.accentSoft, fontFamily: F.ui, fontWeight: 700, fontSize: 14, cursor: "pointer" }}>{edit ? "Fechar edição" : "Editar ou apagar lançamentos"}</button>
+      {edit && <EntryList finance={finance} period={{ unit: "mes", anchor: `${month}-01` }} fin={fin} />}
+    </>
+  );
+}
+
+function Cx2Ajustes({ m, today, saveC }) {
+  const c = m.c;
+  const [v, setV] = useState({ saldo: c.saldo != null ? String(c.saldo).replace(".", ",") : "", payDay: c.payDay ? String(c.payDay) : "", colchao: String(c.colchao ?? 300), pNome: c.plano.nome || "", pValor: c.plano.valor ? String(c.plano.valor) : "", pAte: c.plano.ate || "", pFeito: !!c.plano.feito });
+  const [nova, setNova] = useState("");
+  const [msg, setMsg] = useState("");
+  const lbl = { display: "block", fontSize: 13, color: T.muted, marginTop: 10 };
+  const inp = { ...inputStyle, width: "100%", marginTop: 4 };
+  const save = () => {
+    const saldo = v.saldo.trim() === "" ? null : parseMoney(v.saldo);
+    const payDay = Math.round(Number(v.payDay));
+    const colchao = parseMoney(v.colchao);
+    if (saldo != null && !isFinite(saldo)) { setMsg("Saldo inválido."); return; }
+    if (v.payDay && !(payDay >= 1 && payDay <= 31)) { setMsg("Dia do salário: de 1 a 31."); return; }
+    const saldoChanged = saldo !== c.saldo;
+    saveC({ saldo, saldoDate: saldo == null ? null : saldoChanged ? today : c.saldoDate || today, payDay: v.payDay ? payDay : null, colchao: isFinite(colchao) ? colchao : 0,
+      plano: { nome: v.pNome.trim() || "Plano", valor: parseMoney(v.pValor) || 0, ate: v.pAte || null, feito: v.pFeito } });
+    setMsg("Salvo.");
+  };
+  const acoes = c.acoes;
+  return (
+    <>
+      <div style={cxLbl}>Para o Livre hoje</div>
+      <label style={lbl}>Saldo da conta hoje (R$){c.saldoDate ? ` · último: ${cx2Short(c.saldoDate)}` : ""}
+        <input value={v.saldo} onChange={(e) => setV({ ...v, saldo: e.target.value })} inputMode="decimal" placeholder="ex.: 600,00" style={inp} />
+      </label>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <label style={lbl}>Dia do salário
+          <input value={v.payDay} onChange={(e) => setV({ ...v, payDay: e.target.value })} inputMode="numeric" placeholder="ex.: 5" style={inp} />
+        </label>
+        <label style={lbl}>Colchão (R$)
+          <input value={v.colchao} onChange={(e) => setV({ ...v, colchao: e.target.value })} inputMode="decimal" style={inp} />
+        </label>
+      </div>
+      <div style={{ ...cxLbl, marginTop: 18 }}>Plano contra a dívida</div>
+      <label style={lbl}>O que vai cobrir
+        <input value={v.pNome} onChange={(e) => setV({ ...v, pNome: e.target.value })} style={inp} />
+      </label>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <label style={lbl}>Valor (R$)
+          <input value={v.pValor} onChange={(e) => setV({ ...v, pValor: e.target.value })} inputMode="decimal" style={inp} />
+        </label>
+        <label style={lbl}>Até
+          <input type="date" value={v.pAte} onChange={(e) => setV({ ...v, pAte: e.target.value })} style={{ ...inp, colorScheme: T.light ? "light" : "dark" }} />
+        </label>
+      </div>
+      <label style={{ ...lbl, display: "flex", alignItems: "center", gap: 8 }}>
+        <input type="checkbox" checked={v.pFeito} onChange={(e) => setV({ ...v, pFeito: e.target.checked })} style={{ width: 20, height: 20 }} /> O dinheiro já entrou (lance a entrada na conta)
+      </label>
+      <button onClick={save} style={{ ...btnPrimary, width: "100%", minHeight: 48, marginTop: 14 }}>Salvar</button>
+      {msg && <div role="status" style={{ fontSize: 14, marginTop: 6, color: msg === "Salvo." ? T.good : T.danger }}>{msg}</div>}
+
+      <div style={{ ...cxLbl, marginTop: 20 }}>Próximas ações (uma aparece por vez)</div>
+      {acoes.map((a) => (
+        <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 0", borderTop: `1px solid ${T.border}55`, fontSize: 14.5 }}>
+          <span style={{ flex: 1, color: a.done ? T.muted : T.text, textDecoration: a.done ? "line-through" : "none" }}>{a.t}</span>
+          {a.done && <button onClick={() => saveC({ acoes: acoes.map((x) => (x.id === a.id ? { ...x, done: false } : x)) })} style={{ minHeight: 36, background: "none", border: `1px solid ${T.border}`, color: T.muted, fontFamily: F.ui, fontSize: 12.5, cursor: "pointer", padding: "0 8px" }}>voltar</button>}
+          <button onClick={() => saveC({ acoes: acoes.filter((x) => x.id !== a.id) })} aria-label={`Apagar ${a.t}`} style={{ minWidth: 36, minHeight: 36, background: "none", border: "none", color: T.muted, fontSize: 17, cursor: "pointer" }}>×</button>
+        </div>
+      ))}
+      <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+        <input value={nova} onChange={(e) => setNova(e.target.value)} placeholder="nova ação" maxLength={90} style={{ ...inputStyle, flex: 1 }} />
+        <button onClick={() => { if (!nova.trim()) return; saveC({ acoes: [...acoes, { id: Date.now(), t: nova.trim() }] }); setNova(""); }} style={{ ...btnPrimary, minHeight: 44 }}>+</button>
+      </div>
+    </>
+  );
+}
+
 function FinanceTab({ finance, fin, trading, trd }) {
   const today = dayKey(new Date());
   const [view, setViewRaw] = useState(() => { try { return localStorage.getItem("rb.cx.view") === "trading" ? "trading" : "caixa"; } catch (e) { return "caixa"; } });
   const setView = (v) => { setViewRaw(v); try { localStorage.setItem("rb.cx.view", v); } catch (e) { /* sem armazenamento */ } };
-  const [period, setPeriod] = useState({ unit: "mes", anchor: today });
-  const [kind, setKind] = useState("out");
-  const [sel, setSel] = useState("total");
   const [sheet, setSheet] = useState(false);
+  const [toast, setToast] = useState(null);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
   /* a janela de lançamento fecha com o Voltar do celular e com Esc */
   useEffect(() => {
     if (!sheet) return;
@@ -8350,148 +8101,39 @@ function FinanceTab({ finance, fin, trading, trd }) {
       if (!popped) { try { if (window.history.state && window.history.state.rbSheet) window.history.back(); } catch (e) { /* ignora */ } }
     };
   }, [sheet]);
-  const viewMonth = period.anchor.slice(0, 7);
-  const isCurrent = viewMonth === today.slice(0, 7);
-  const plan = monthPlan(finance, viewMonth, today);
-  const m = financeMetrics(finance, viewMonth);
+  const onSaved = (id, text) => {
+    setSheet(false);
+    setToast({ id, text });
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setToast(null), 7000);
+  };
 
   return (
     <>
       <CxSwitch view={view} setView={setView} />
-      {view === "trading" ? <TradingTab trading={trading} trd={trd} today={today} /> : (<>
-      <CaixaCommand finance={finance} fin={fin} today={today} />
-      <CxFold id="arquivo" title="Arquivo · contas, cartões, histórico">
-      {isCurrent && <CardHero finance={finance} today={today} />}
-      <CaixaHome finance={finance} today={today} period={period} setPeriod={setPeriod} kind={kind} setKind={setKind} sel={sel} setSel={setSel} />
-      <FreeToSpend plan={plan} finance={finance} isCurrent={isCurrent} />
-      <OwePanel finance={finance} today={today} fin={fin} />
-      <AccountsPanel finance={finance} today={today} fin={fin} />
-      <CardsPanel finance={finance} today={today} fin={fin} />
-      <FinanceMetrics m={m} />
-      <LogDays finance={finance} viewMonth={viewMonth} today={today} fin={fin} />
-      <RecurringPanel finance={finance} viewMonth={viewMonth} today={today} fin={fin} />
-      <ReservePanel finance={finance} m={m} fin={fin} today={today} />
-      <PlanPanel plan={finance.plan} fin={fin} />
-      <CategoryManager finance={finance} fin={fin} />
-      <EntryList finance={finance} period={period} fin={fin} />
-      </CxFold>
-
-      <p style={{ fontSize: 12, color: T.muted, marginTop: 18, lineHeight: 1.5 }}>
-        Dinheiro real fica separado das moedas do Sistema e não gera XP. O backup no Perfil inclui o Caixa.
-      </p>
-
-      <button aria-label="Novo lançamento" onClick={() => setSheet(true)}
-        style={{ position: "fixed", right: "max(16px, env(safe-area-inset-right, 0px))", bottom: "calc(72px + env(safe-area-inset-bottom, 0px))", width: 58, height: 58, borderRadius: T.sys ? 0 : "50%", border: T.sys ? `1px solid ${T.accent}` : "none", background: T.sys ? "rgba(16,56,100,.94)" : T.accent, color: T.sys ? T.accent : "#fff", fontSize: 32, lineHeight: 1, cursor: "pointer", boxShadow: T.sys ? `0 0 24px ${T.accent}66` : `0 6px 22px ${T.mist1}, 0 0 0 1px ${T.border}`, zIndex: 45 }}>
-        +
-      </button>
-      {sheet && (
+      {view === "trading" ? <TradingTab trading={trading} trd={trd} today={today} /> : <CaixaV2 finance={finance} fin={fin} today={today} onLancar={() => setSheet(true)} />}
+      {sheet && ReactDOM.createPortal(
         <div role="dialog" aria-modal="true" aria-label="Novo lançamento" onClick={() => setSheet(false)}
-          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 70, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", zIndex: 90, display: "flex", alignItems: "flex-end", justifyContent: "center", fontFamily: F.ui, color: T.text }}>
           <div onClick={(e) => e.stopPropagation()}
-            style={{ width: "100%", maxWidth: 560, maxHeight: "88vh", overflowY: "auto", background: T.bg, borderTop: `1px solid ${T.accent}`, padding: "6px max(16px, env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px))" }}>
+            style={{ width: "100%", maxWidth: 560, maxHeight: "92vh", overflowY: "auto", background: T.bg, borderTop: `2px solid ${T.accent}`, padding: "6px max(16px, env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px))" }}>
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <button onClick={() => setSheet(false)} style={{ background: "none", border: "none", color: T.muted, fontFamily: F.ui, fontSize: 15, padding: "8px 4px", cursor: "pointer" }}>Fechar</button>
+              <button onClick={() => setSheet(false)} style={{ background: "none", border: "none", color: T.muted, fontFamily: F.ui, fontSize: 15, padding: "10px 4px", cursor: "pointer" }}>Fechar</button>
             </div>
-            <QuickEntry finance={finance} today={today} fin={fin} />
+            <QuickEntry finance={finance} today={today} fin={fin} onSaved={onSaved} />
           </div>
-        </div>
-      )}
-      </>)}
+        </div>, document.body)}
+      {toast && ReactDOM.createPortal(
+        <div role="status" style={{ position: "fixed", left: 16, right: 16, bottom: "calc(74px + env(safe-area-inset-bottom, 0px))", zIndex: 95, display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: T.bg, border: `1px solid ${T.good}`, boxShadow: `0 0 18px ${T.good}33`, fontFamily: F.ui, color: T.text, maxWidth: 528, margin: "0 auto" }}>
+          <span style={{ flex: 1, fontSize: 14.5, lineHeight: 1.3 }}>Salvo: {toast.text}</span>
+          <button onClick={() => { fin.removeEntry(toast.id); setToast(null); }} style={{ minHeight: 40, background: "none", border: "none", color: T.good, fontFamily: F.ui, fontWeight: 700, fontSize: 14, letterSpacing: "0.1em", cursor: "pointer", padding: "0 6px" }}>DESFAZER</button>
+        </div>, document.body)}
     </>
   );
 }
 
 /* ----- topo do Caixa: saldo, despesas/renda, período, rosca ----- */
 const CHART_COLORS = ["#ef4444", "#f59e0b", "#38bdf8", "#a78bfa", "#34d399", "#f472b6", "#facc15", "#60a5fa", "#fb923c", "#2dd4bf", "#c084fc", "#94a3b8"];
-
-function CaixaHome({ finance, today, period, setPeriod, kind, setKind, sel, setSel }) {
-  const [picking, setPicking] = useState(false);
-  const accounts = liveAccounts(finance);
-  const cards = finance.cards || [];
-  const card = cards.find((c) => c.id === sel);
-  const account = accounts.find((a) => a.id === sel);
-  const selName = card ? card.name : account ? account.name : "Total";
-  const selIcon = card ? "💳" : account ? (ACCOUNT_KINDS[account.kind] || {}).icon : "💰";
-  const balance = card ? -cardSummary(finance, card, today).used : account ? accountBalance(finance, account.id) : totalBalance(finance);
-
-  const range = periodRange(period.unit, period.anchor);
-  const inRange = (e) => e.date >= range.start && e.date <= range.end;
-  const matchSel = (e) => (card ? e.cardId === card.id : account ? e.accountId === account.id : true);
-  const list = finance.entries.filter((e) => inRange(e) && matchSel(e) && (kind === "out" ? isSpend(e) : e.type === "in"));
-  const total = round2(list.reduce((a, e) => a + e.amount, 0));
-  const byCat = {};
-  list.forEach((e) => { byCat[e.cat] = round2((byCat[e.cat] || 0) + e.amount); });
-  const rows = Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([c, v], i) => ({ cat: c, value: v, color: CHART_COLORS[i % CHART_COLORS.length] }));
-  const unitWord = { dia: "neste dia", semana: "nesta semana", mes: "neste mês", ano: "neste ano" }[period.unit];
-
-  return (
-    <div data-pn="" style={{ position: "relative", border: `1px solid ${T.border}`, background: T.panel, padding: "14px 14px 16px" }}>
-      <Corner pos="tl" /><Corner pos="tr" /><Corner pos="bl" /><Corner pos="br" />
-      <div style={{ textAlign: "center" }}>
-        <button onClick={() => setPicking(!picking)} aria-expanded={picking}
-          style={{ background: "none", border: "none", color: T.text, fontFamily: F.ui, fontSize: 18, fontWeight: 600, cursor: "pointer", padding: "4px 8px" }}>
-          {selIcon} {selName} {picking ? "▴" : "▾"}
-        </button>
-        <div style={{ fontFamily: F.display, fontSize: 44, lineHeight: 1.05, color: balance < 0 ? T.danger : T.text, fontVariantNumeric: "tabular-nums" }}>{brl(balance)}</div>
-        {card && <div style={{ fontSize: 12, color: T.muted }}>em aberto no cartão</div>}
-        {!card && !account && <div style={{ fontSize: 12, color: T.muted }}>soma das contas marcadas para entrar no total</div>}
-      </div>
-
-      {picking && (
-        <div style={{ marginTop: 10, border: `1px solid ${T.border}`, background: T.bg }}>
-          {[{ id: "total", name: "Total", icon: "💰", value: totalBalance(finance) },
-            ...accounts.map((a) => ({ id: a.id, name: a.name, icon: (ACCOUNT_KINDS[a.kind] || {}).icon, value: accountBalance(finance, a.id), note: a.inTotal ? "" : "fora do total" })),
-            ...cards.map((c) => ({ id: c.id, name: c.name, icon: "💳", value: -cardSummary(finance, c, today).used, note: "cartão" })),
-          ].map((o) => (
-            <button key={o.id} onClick={() => { setSel(o.id); setPicking(false); }} aria-pressed={sel === o.id}
-              style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: sel === o.id ? T.panel2 : "transparent", border: "none", borderBottom: `1px solid ${T.border}55`, color: T.text, cursor: "pointer", textAlign: "left", fontFamily: F.ui }}>
-              <span style={{ fontSize: 20, width: 26, textAlign: "center" }} aria-hidden="true">{o.icon}</span>
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: "block", fontSize: 15 }}>{o.name}</span>
-                {o.note && <span style={{ display: "block", fontSize: 11.5, color: T.muted }}>{o.note}</span>}
-              </span>
-              <span style={{ fontSize: 15, fontWeight: 600, color: o.value < 0 ? T.danger : T.text, fontVariantNumeric: "tabular-nums" }}>{brl(o.value)}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div style={{ display: "flex", marginTop: 14, borderBottom: `1px solid ${T.border}` }}>
-        {[["out", "Despesas"], ["in", "Renda"]].map(([k, label]) => (
-          <button key={k} onClick={() => setKind(k)} aria-pressed={kind === k}
-            style={{ flex: 1, padding: "10px 0", background: "none", border: "none", borderBottom: `2px solid ${kind === k ? T.accent : "transparent"}`, color: kind === k ? T.text : T.muted, fontFamily: F.ui, fontSize: 16, fontWeight: 700, cursor: "pointer" }}>{label}</button>
-        ))}
-      </div>
-      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 10, gap: 4 }}>
-        {PERIOD_UNITS.map(([u, label]) => (
-          <button key={u} onClick={() => setPeriod({ unit: u, anchor: today })} aria-pressed={period.unit === u}
-            style={{ flex: 1, padding: "7px 0", background: period.unit === u ? T.panel2 : "transparent", border: `1px solid ${period.unit === u ? T.accent : "transparent"}`, color: period.unit === u ? T.accentSoft : T.muted, fontFamily: F.ui, fontSize: 14, fontWeight: 600, cursor: "pointer" }}>{label}</button>
-        ))}
-      </div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 10 }}>
-        <button aria-label="Período anterior" onClick={() => setPeriod({ ...period, anchor: shiftPeriod(period.unit, period.anchor, -1) })} style={navBtn}>‹</button>
-        <span style={{ fontSize: 15, color: T.text }}>{range.label}</span>
-        <button aria-label="Próximo período" onClick={() => setPeriod({ ...period, anchor: shiftPeriod(period.unit, period.anchor, 1) })} style={navBtn}>›</button>
-      </div>
-
-      <Donut rows={rows} total={total} empty={`Não houve ${kind === "out" ? "despesa" : "renda"} ${unitWord}`} />
-
-      {rows.length > 0 && (
-        <div style={{ marginTop: 6 }}>
-          {rows.map((r) => (
-            <div key={r.cat} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderBottom: `1px solid ${T.border}55` }}>
-              <span style={{ width: 10, height: 10, background: r.color, flex: "0 0 auto" }} />
-              <span style={{ fontSize: 18 }} aria-hidden="true">{CAT_ICON[r.cat] || "•"}</span>
-              <span style={{ flex: 1, minWidth: 0, fontSize: 15, color: T.text }}>{r.cat}</span>
-              <span style={{ fontSize: 13, color: T.muted, minWidth: 38, textAlign: "right" }}>{Math.round((r.value / total) * 100)}%</span>
-              <span style={{ fontSize: 15, fontWeight: 600, color: T.text, fontVariantNumeric: "tabular-nums" }}>{brl(r.value)}</span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 function Donut({ rows, total, empty }) {
   const size = 220, r = 82, sw = 32, c = 2 * Math.PI * r;
@@ -8638,138 +8280,9 @@ function AccountsPanel({ finance, today, fin }) {
 }
 
 /* ----- número principal: livre para gastar ----- */
-function FreeToSpend({ plan, finance, isCurrent }) {
-  const hasIncome = (finance.plan.income || 0) > 0;
-  const neg = plan.free < 0;
-  return (
-    <div data-pn="" style={{ position: "relative", marginTop: 14, border: `1px solid ${T.border}`, background: T.panel, padding: "16px 16px 14px" }}>
-      <Corner pos="tl" /><Corner pos="tr" /><Corner pos="bl" /><Corner pos="br" />
-      {!hasIncome ? (
-        <div style={{ fontSize: 14, color: T.text, lineHeight: 1.5 }}>
-          Defina sua renda líquida em <b>Plano do mês</b>, no fim desta aba. Com ela o Caixa calcula quanto você pode gastar por dia sem furar as contas.
-        </div>
-      ) : (
-        <>
-          <div style={{ fontSize: 13, color: T.muted }}>{isCurrent ? "Livre para gastar até o fim do mês" : "Sobrou do planejado"}</div>
-          <div style={{ fontFamily: F.display, fontSize: 46, lineHeight: 1.05, color: neg ? T.danger : T.text, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>{brl(plan.free)}</div>
-          {isCurrent && plan.daysLeft > 0 && (
-            <div style={{ fontSize: 15, color: neg ? T.danger : T.good, marginTop: 2 }}>
-              {neg ? "Acima do planejado. Segure os gastos variáveis." : `${brl(plan.free / plan.daysLeft)} por dia, por ${plan.daysLeft} dia(s)`}
-            </div>
-          )}
-          {plan.vsLast !== null && (
-            <div style={{ fontSize: 12, color: T.muted, marginTop: 6 }}>
-              Gastos do dia a dia {plan.vsLast >= 0 ? `${plan.vsLast}% acima` : `${Math.abs(plan.vsLast)}% abaixo`} do mesmo ponto do mês passado
-            </div>
-          )}
-          <div style={{ fontSize: 12, color: T.muted, marginTop: 10, lineHeight: 1.6 }}>
-            Renda {brl(plan.income)} − contas fixas {brl(plan.fixed)} − dívidas no cartão {brl(plan.debtMin)} − reserva {brl(plan.save)} − dia a dia {brl(plan.variable)}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
 /* ----- dias registrados ----- */
-function LogDays({ finance, viewMonth, today, fin }) {
-  const [y, mo] = viewMonth.split("-").map(Number);
-  const last = new Date(y, mo, 0).getDate();
-  const logged = new Set(finance.entries.filter((e) => !e.cardId || !e.inst || String(e.inst).startsWith("1/")).map((e) => e.date));
-  const noSpend = new Set(finance.noSpend || []);
-  const streak = logStreak(finance, today);
-  const todayDone = logged.has(today) || noSpend.has(today);
-  return (
-    <Section title="Dias registrados">
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 5 }}>
-        {Array.from({ length: last }, (_, i) => {
-          const k = `${viewMonth}-${String(i + 1).padStart(2, "0")}`;
-          const has = logged.has(k), ns = noSpend.has(k), future = k > today;
-          return (
-            <div key={k} title={k} style={{ height: 26, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontFamily: F.ui, fontVariantNumeric: "tabular-nums",
-              background: has ? T.accent : "transparent", color: has ? "#fff" : ns ? T.gold : future ? T.border : T.muted,
-              border: `1px solid ${ns ? T.gold : k === today ? T.accentSoft : future ? T.track : T.border}` }}>
-              {i + 1}
-            </div>
-          );
-        })}
-      </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, flexWrap: "wrap" }}>
-        <span style={{ flex: 1, fontSize: 13, color: T.muted }}>
-          Sequência: <b style={{ color: T.text }}>{streak} dia(s)</b>. Vermelho = lançou; dourado = dia sem gasto.
-        </span>
-        {viewMonth === today.slice(0, 7) && !logged.has(today) && (
-          <button onClick={() => fin.toggleNoSpend(today)} style={{ ...btnPrimary, background: "transparent", border: `1px solid ${T.gold}`, color: T.gold, boxShadow: "none", padding: "8px 12px", fontSize: 13 }}>
-            {noSpend.has(today) ? "Desmarcar dia sem gasto" : "Hoje não gastei"}
-          </button>
-        )}
-      </div>
-      {!todayDone && viewMonth === today.slice(0, 7) && <div style={{ fontSize: 12, color: T.muted, marginTop: 6 }}>Hoje ainda não tem registro.</div>}
-    </Section>
-  );
-}
-
 /* ----- métricas ----- */
-function FinanceMetrics({ m }) {
-  const tile = (label, value, color, sub) => (
-    <div style={{ borderTop: `2px solid ${color || T.border}`, background: T.panel, padding: "10px 10px 12px", minWidth: 0 }}>
-      <div style={{ fontSize: 12, color: T.muted }}>{label}</div>
-      <div style={{ fontFamily: F.ui, fontSize: 19, fontWeight: 700, color: T.text, marginTop: 3, fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere" }}>{value}</div>
-      {sub && <div style={{ fontSize: 11.5, color: color === T.danger ? T.danger : T.muted, marginTop: 2, lineHeight: 1.3 }}>{sub}</div>}
-    </div>
-  );
-  return (
-    <Section title="Números do mês">
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
-        {tile("Custo de vida", brl(m.life), GROUPS.vida.color, m.lifeAvg ? `média ${brl(m.lifeAvg)}/mês` : "contas da casa, comida, transporte, faculdade")}
-        {tile("Sobra", brl(m.net), m.net >= 0 ? T.good : T.danger, `entrou ${brl(m.totalIn)} · saiu ${brl(m.totalOut)}`)}
-        {tile("Renda em dívida", m.debtPct === null ? "—" : `${m.debtPct}%`, m.debtPct !== null && m.debtPct > 30 ? T.danger : T.gold, m.debtPct !== null && m.debtPct > 30 ? "acima de 30%: zona de alerta" : "parcelas ÷ renda")}
-        {tile("Reserva cobre", m.reserveMonths === null ? "—" : `${m.reserveMonths.toFixed(1)} mês(es)`, T.gold, "do seu custo de vida")}
-      </div>
-    </Section>
-  );
-}
-
 /* ----- para onde foi ----- */
-function WhereItWent({ finance, viewMonth }) {
-  const outs = finance.entries.filter((e) => isSpend(e) && e.date.slice(0, 7) === viewMonth);
-  const total = outs.reduce((a, e) => a + e.amount, 0);
-  if (!total) return null;
-  const byGroup = {}, byCat = {};
-  outs.forEach((e) => {
-    const g = CAT_GROUP[e.cat] || "escolha";
-    byGroup[g] = (byGroup[g] || 0) + e.amount;
-    byCat[e.cat] = (byCat[e.cat] || 0) + e.amount;
-  });
-  const top = Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 4);
-  return (
-    <Section title="Para onde foi o dinheiro">
-      <div style={{ display: "flex", height: 14, overflow: "hidden", border: `1px solid ${T.border}` }} aria-label="Divisão das saídas por grupo">
-        {Object.keys(GROUPS).filter((g) => byGroup[g]).map((g) => (
-          <div key={g} style={{ width: `${(byGroup[g] / total) * 100}%`, background: GROUPS[g].color }} />
-        ))}
-      </div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", marginTop: 8 }}>
-        {Object.keys(GROUPS).filter((g) => byGroup[g]).map((g) => (
-          <span key={g} style={{ fontSize: 12.5, color: T.text }}>
-            <span style={{ display: "inline-block", width: 9, height: 9, background: GROUPS[g].color, marginRight: 5 }} />
-            {GROUPS[g].label} {Math.round((byGroup[g] / total) * 100)}%
-          </span>
-        ))}
-      </div>
-      <div style={{ fontSize: 12, color: T.muted, marginTop: 6 }}>Referência para quem tem dívida: ~70% custo de vida, ~20% dívida e reserva, ~10% escolha.</div>
-      <div style={{ marginTop: 10 }}>
-        {top.map(([c, v]) => (
-          <div key={c} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 0", fontSize: 14, borderBottom: `1px solid ${T.border}55` }}>
-            <span style={{ color: T.text }}>{CAT_ICON[c] || ""} {c}</span>
-            <span style={{ color: T.muted, fontVariantNumeric: "tabular-nums" }}>{brl(v)}</span>
-          </div>
-        ))}
-      </div>
-    </Section>
-  );
-}
-
 /* ----- contas fixas e recorrentes ----- */
 function RecurringPanel({ finance, viewMonth, today, fin }) {
   const [adding, setAdding] = useState(false);
@@ -8859,292 +8372,17 @@ function RecurringPanel({ finance, viewMonth, today, fin }) {
 }
 
 /* ----- dívidas ----- */
-function DebtPanel({ debts, today, fin }) {
-  const [adding, setAdding] = useState(false);
-  const [f, setF] = useState({ name: "", balance: "", rate: "", payment: "", dueDay: "" });
-  const [msg, setMsg] = useState("");
-  const [paying, setPaying] = useState(null);
-  const [payVal, setPayVal] = useState("");
-  const [editing, setEditing] = useState(null);
-  const [ef, setEf] = useState({ rate: "", payment: "" });
-  const [armed, setArmed] = useState(null);
-  const [extra, setExtra] = useState(100);
-
-  const open = debts.filter((d) => d.balance > 0).sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1));
-  const closed = debts.filter((d) => d.balance <= 0);
-  const missing = open.filter((d) => d.rate == null || !d.payment);
-  const target = open.find((d) => d.rate != null);
-  const initial = debts.reduce((a, d) => a + (d.initial || d.balance), 0);
-  const paid = debts.reduce((a, d) => a + Math.max(0, (d.initial || d.balance) - d.balance), 0);
-  const pct = initial ? Math.round((paid / initial) * 100) : 0;
-  const base = missing.length ? null : simulateDebts(debts, 0);
-  const plus = base && !base.stuck ? simulateDebts(debts, extra) : null;
-  const expensive = open.filter((d) => (d.rate || 0) >= 6);
-
-  const submit = () => {
-    const balance = parseMoney(f.balance);
-    if (!f.name.trim() || !(balance > 0)) { setMsg("Informe o credor e o saldo devedor."); return; }
-    const rate = f.rate.trim() ? parseMoney(f.rate) : null;
-    const payment = f.payment.trim() ? parseMoney(f.payment) : null;
-    const dueDay = f.dueDay.trim() ? Math.min(31, Math.max(1, parseInt(f.dueDay, 10) || 1)) : null;
-    fin.addDebt({ name: f.name.trim(), balance, initial: balance, rate: isFinite(rate) ? rate : null, payment: isFinite(payment) ? payment : null, dueDay });
-    setF({ name: "", balance: "", rate: "", payment: "", dueDay: "" });
-    setAdding(false); setMsg("");
-  };
-
-  return (
-    <Section title="Dívidas" accent={T.danger} glow="rgba(255,23,68,0.12)">
-      {debts.length > 0 && (
-        <div style={{ marginBottom: 12 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.muted }}>
-            <span>Quitado</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{brl(paid)} de {brl(initial)} · {pct}%</span>
-          </div>
-          <div style={{ height: 8, background: T.track, marginTop: 4 }}>
-            <div style={{ height: "100%", width: `${pct}%`, background: T.good }} />
-          </div>
-        </div>
-      )}
-
-      {base && !base.stuck && open.length > 0 && (
-        <div data-pn="" style={{ border: `1px solid ${T.border}`, background: T.panel2, padding: "10px 12px", marginBottom: 12 }}>
-          <div style={{ fontSize: 13, color: T.muted }}>Livre de dívidas em</div>
-          <div style={{ fontFamily: F.display, fontSize: 30, color: T.text, lineHeight: 1.1 }}>{monthLabel(addMonthsKey(today.slice(0, 7), base.months))}</div>
-          <div style={{ fontSize: 13, color: T.muted, marginTop: 2 }}>{base.months} mês(es) pagando as parcelas · {brl(base.interest)} de juros no caminho</div>
-          {plus && !plus.stuck && (
-            <div style={{ marginTop: 10 }}>
-              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                <span style={{ fontSize: 13, color: T.text }}>Pagando a mais por mês:</span>
-                {[50, 100, 200, 300].map((v) => (
-                  <button key={v} onClick={() => setExtra(v)} aria-pressed={extra === v}
-                    style={{ minHeight: 32, padding: "4px 10px", background: extra === v ? T.panel : "transparent", border: `1px solid ${extra === v ? T.gold : T.border}`, color: extra === v ? T.gold : T.muted, fontFamily: F.ui, fontSize: 13, cursor: "pointer" }}>+{v}</button>
-                ))}
-              </div>
-              <div style={{ fontSize: 14, color: T.good, marginTop: 6 }}>
-                {base.months - plus.months > 0
-                  ? `Termina ${base.months - plus.months} mês(es) antes e economiza ${brl(base.interest - plus.interest)} de juros.`
-                  : `Economiza ${brl(base.interest - plus.interest)} de juros.`}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      {base && base.stuck && <div style={{ fontSize: 13, color: T.danger, marginBottom: 10, lineHeight: 1.5 }}>As parcelas não cobrem os juros: a dívida cresce todo mês. Aumente o pagamento ou renegocie.</div>}
-      {missing.length > 0 && <div style={{ fontSize: 13, color: T.gold, marginBottom: 10, lineHeight: 1.5 }}>Informe juros e parcela de cada dívida. Só assim o Caixa ordena o ataque e calcula a data de quitação.</div>}
-      {expensive.length > 0 && (
-        <div style={{ fontSize: 13, color: T.danger, marginBottom: 10, lineHeight: 1.5 }}>
-          Juros de 6% ao mês ou mais é nível de cheque especial ou rotativo. Antes de amortizar, pesquise trocar por um crédito mais barato (portabilidade ou consignado).
-        </div>
-      )}
-      {debts.length === 0 && <Empty text="Nenhuma dívida cadastrada. Cadastre cada uma com saldo, juros ao mês e parcela." />}
-
-      {[...open, ...closed].map((d) => {
-        const isTarget = target && d.id === target.id;
-        const interestMonth = d.rate ? d.balance * d.rate / 100 : 0;
-        const doneIn = base && !base.stuck && base.perDebt[d.id];
-        return (
-          <div key={d.id} data-pn="" style={{ border: `1px solid ${isTarget ? T.danger : T.border}`, background: T.panel2, padding: "10px 12px", marginBottom: 8, opacity: d.balance <= 0 ? 0.6 : 1 }}>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 15, fontWeight: 700, color: T.text, flex: 1, minWidth: 0 }}>{d.name}</span>
-              {isTarget && <span style={{ fontSize: 12, fontWeight: 700, color: "#fff", background: T.danger, padding: "2px 7px" }}>Atacar primeiro</span>}
-              {d.balance <= 0 && <span style={{ fontSize: 12, fontWeight: 700, color: T.onAccent, background: T.good, padding: "2px 7px" }}>Quitada</span>}
-            </div>
-            <div style={{ fontFamily: F.display, fontSize: 28, color: d.balance > 0 ? T.text : T.good, marginTop: 2, fontVariantNumeric: "tabular-nums" }}>{brl(Math.max(0, d.balance))}</div>
-            <div style={{ fontSize: 13, color: T.muted, marginTop: 4, lineHeight: 1.6 }}>
-              {d.rate == null ? <span style={{ color: T.gold }}>juros não informados</span> : `juros ${String(d.rate).replace(".", ",")}% a.m. = ${brl(interestMonth)}/mês`}
-              {d.payment ? ` · parcela ${brl(d.payment)}` : ""}{d.dueDay ? ` · vence dia ${d.dueDay}` : ""}
-              {doneIn ? <><br />Quitação prevista: <span style={{ color: T.text }}>{monthLabel(addMonthsKey(today.slice(0, 7), doneIn))}</span></> : null}
-            </div>
-            {editing === d.id ? (
-              <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-                <input id={`debt-rate-${d.id}`} value={ef.rate} onChange={(e) => setEf({ ...ef, rate: e.target.value })} inputMode="decimal" placeholder="Juros % a.m." style={{ ...inputStyle, flex: "1 1 100px" }} />
-                <input id={`debt-pay-${d.id}`} value={ef.payment} onChange={(e) => setEf({ ...ef, payment: e.target.value })} inputMode="decimal" placeholder="Parcela R$" style={{ ...inputStyle, flex: "1 1 100px" }} />
-                <button onClick={() => {
-                  const rate = ef.rate.trim() ? parseMoney(ef.rate) : null;
-                  const payment = ef.payment.trim() ? parseMoney(ef.payment) : null;
-                  fin.updateDebt(d.id, { rate: isFinite(rate) ? rate : null, payment: isFinite(payment) ? payment : null });
-                  setEditing(null);
-                }} style={btnPrimary}>Salvar</button>
-              </div>
-            ) : paying === d.id ? (
-              <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-                <input id={`pay-${d.id}`} value={payVal} onChange={(e) => setPayVal(e.target.value)} inputMode="decimal" placeholder="Valor pago" style={{ ...inputStyle, flex: "1 1 110px" }} />
-                <button onClick={() => { const v = parseMoney(payVal); if (v > 0) { fin.payDebt(d.id, v, today); setPaying(null); } }} style={btnPrimary}>Confirmar</button>
-                <button onClick={() => setPaying(null)} style={{ ...btnDanger, borderColor: T.muted, color: T.muted }}>Cancelar</button>
-              </div>
-            ) : d.balance > 0 ? (
-              <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-                <button onClick={() => { setPaying(d.id); setPayVal(d.payment ? String(d.payment).replace(".", ",") : ""); }} style={{ ...btnPrimary, flex: "1 1 160px" }}>Registrar pagamento</button>
-                <button onClick={() => { setEditing(d.id); setEf({ rate: d.rate != null ? String(d.rate).replace(".", ",") : "", payment: d.payment ? String(d.payment).replace(".", ",") : "" }); }}
-                  style={{ ...btnPrimary, background: "transparent", border: `1px solid ${T.border}`, color: T.text, boxShadow: "none" }}>Juros e parcela</button>
-                {armed === d.id ? (
-                  <button onClick={() => { fin.removeDebt(d.id); setArmed(null); }} style={btnDanger}>apagar</button>
-                ) : (
-                  <button aria-label={`Apagar ${d.name}`} onClick={() => setArmed(d.id)} style={{ background: "none", border: `1px solid ${T.border}`, color: T.muted, cursor: "pointer", padding: "0 12px" }}>✕</button>
-                )}
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
-
-      {adding ? (
-        <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 8 }}>
-          <input id="debt-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Credor (ex: cartão, banco, família)" style={inputStyle} />
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <input id="debt-balance" value={f.balance} onChange={(e) => setF({ ...f, balance: e.target.value })} inputMode="decimal" placeholder="Saldo devedor (R$)" style={{ ...inputStyle, flex: "1 1 130px" }} />
-            <input id="debt-rate" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} inputMode="decimal" placeholder="Juros % ao mês" style={{ ...inputStyle, flex: "1 1 110px" }} />
-          </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <input id="debt-payment" value={f.payment} onChange={(e) => setF({ ...f, payment: e.target.value })} inputMode="decimal" placeholder="Parcela (R$)" style={{ ...inputStyle, flex: "1 1 110px" }} />
-            <input id="debt-due" value={f.dueDay} onChange={(e) => setF({ ...f, dueDay: e.target.value.replace(/\D/g, "") })} inputMode="numeric" placeholder="Dia de vencimento" style={{ ...inputStyle, flex: "1 1 110px" }} />
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={submit} style={{ ...btnPrimary, flex: 1 }}>Salvar dívida</button>
-            <button onClick={() => { setAdding(false); setMsg(""); }} style={{ ...btnDanger, borderColor: T.muted, color: T.muted }}>Cancelar</button>
-          </div>
-        </div>
-      ) : (
-        <button onClick={() => setAdding(true)} style={{ ...btnPrimary, background: "transparent", border: `1px dashed ${T.danger}`, color: T.text, boxShadow: "none", width: "100%", marginTop: 4 }}>+ Nova dívida</button>
-      )}
-      {msg && <div style={{ fontSize: 13, color: T.accentSoft, marginTop: 8 }}>{msg}</div>}
-      <div style={{ fontSize: 11.5, color: T.muted, marginTop: 10, lineHeight: 1.5 }}>
-        Referência do Banco Central: rotativo do cartão ~445% ao ano, cheque especial ~7% ao mês, crédito pessoal ~6% ao mês, consignado ~3% ao mês.
-      </div>
-    </Section>
-  );
-}
-
 /* ----- reserva: soma das caixinhas ----- */
-function ReservePanel({ finance, m, fin, today }) {
-  const { target } = finance.reserve;
-  const saved = reserveSaved(finance);
-  const boxes = liveAccounts(finance).filter((a) => a.kind === "caixinha");
-  const others = liveAccounts(finance).filter((a) => a.kind !== "caixinha");
-  const [val, setVal] = useState("");
-  const [acc, setAcc] = useState("");
-  const [tgt, setTgt] = useState(target ? String(target).replace(".", ",") : "");
-  const [msg, setMsg] = useState("");
-  const pct = target ? Math.min(100, Math.round((saved / target) * 100)) : 0;
-  const monthly = finance.plan.reserveMonthly || 0;
-  const left = Math.max(0, target - saved);
-  const eta = target && left > 0 && monthly > 0 ? Math.ceil(left / monthly) : null;
-  const from = acc || defaultAccountId(finance) || (others[0] || {}).id;
-  const move = (sign) => {
-    const v = parseMoney(val);
-    if (!boxes.length) { setMsg("Crie uma conta do tipo Caixinha em Contas."); return; }
-    if (!(v > 0)) { setMsg("Digite um valor maior que zero."); return; }
-    const box = boxes[0].id;
-    if (sign < 0 && v > accountBalance(finance, box)) { setMsg(`A caixinha tem ${brl(accountBalance(finance, box))}.`); return; }
-    if (sign > 0) fin.transfer(from, box, v, today); else fin.transfer(box, from, v, today);
-    setVal("");
-    setMsg(sign > 0 ? `${brl(v)} guardado, saiu de ${accountName(finance, from)}.` : `${brl(v)} voltou para ${accountName(finance, from)}.`);
-  };
-  return (
-    <Section title="Reserva de transição" accent={T.gold} glow="rgba(251,191,36,0.1)">
-      <div style={{ fontSize: 13, color: T.muted, lineHeight: 1.5, marginBottom: 8 }}>É a soma das suas caixinhas. O colchão para sair da Italac sem depender de ninguém. Não é dinheiro de trading.</div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-        <span style={{ fontFamily: F.display, fontSize: 32, color: T.gold, fontVariantNumeric: "tabular-nums" }}>{brl(saved)}</span>
-        <span style={{ fontSize: 13, color: T.muted }}>{target ? `meta ${brl(target)} · ${pct}%` : "sem meta definida"}</span>
-      </div>
-      <div style={{ height: 8, background: T.track, marginTop: 6 }}>
-        <div style={{ height: "100%", width: `${pct}%`, background: T.gold }} />
-      </div>
-      <div style={{ fontSize: 13, color: T.muted, marginTop: 6 }}>
-        {m.reserveMonths !== null ? `Cobre ${m.reserveMonths.toFixed(1)} mês(es) do seu custo de vida.` : "Lance seus gastos para saber quantos meses a reserva cobre."}
-        {eta ? ` Guardando ${brl(monthly)}/mês, chega na meta em ${eta} mês(es).` : ""}
-      </div>
-      <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
-        <input id="reserve-move" value={val} onChange={(e) => setVal(e.target.value)} inputMode="decimal" placeholder="Valor (R$)" style={{ ...inputStyle, flex: "1 1 110px" }} />
-        <select id="reserve-acc" aria-label="Conta" value={from || ""} onChange={(e) => setAcc(e.target.value)} style={{ ...inputStyle, flex: "1 1 120px" }}>
-          {others.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
-      </div>
-      <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-        <button onClick={() => move(1)} style={{ ...btnPrimary, flex: 1, background: T.gold, color: T.onAccent, boxShadow: "none" }}>Guardar</button>
-        <button onClick={() => move(-1)} style={{ ...btnDanger, flex: 1, borderColor: T.muted, color: T.muted }}>Retirar</button>
-      </div>
-      <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-        <input id="reserve-target" value={tgt} onChange={(e) => setTgt(e.target.value)} inputMode="decimal" placeholder="Meta da reserva (R$)" style={inputStyle} />
-        <button onClick={() => { const v = parseMoney(tgt); if (v >= 0) { fin.setReserveTarget(v); setMsg("Meta atualizada."); } }} style={{ ...btnPrimary, background: "transparent", border: `1px solid ${T.gold}`, color: T.gold, boxShadow: "none" }}>Definir meta</button>
-      </div>
-      {msg && <div style={{ fontSize: 13, color: T.accentSoft, marginTop: 8 }}>{msg}</div>}
-    </Section>
-  );
-}
-
 /* ----- plano do mês ----- */
-function PlanPanel({ plan, fin }) {
-  const [open, setOpen] = useState(!(plan.income > 0));
-  const [inc, setInc] = useState(plan.income ? String(plan.income).replace(".", ",") : "");
-  const [res, setRes] = useState(plan.reserveMonthly ? String(plan.reserveMonthly).replace(".", ",") : "");
-  const [msg, setMsg] = useState("");
-  return (
-    <Section title="Plano do mês">
-      <button onClick={() => setOpen(!open)} style={{ background: "none", border: "none", color: T.muted, fontFamily: F.ui, fontSize: 13, padding: 0, cursor: "pointer" }}>
-        {open ? "▾ Fechar" : `▸ Renda ${brl(plan.income)} · reserva ${brl(plan.reserveMonthly)}/mês`}
-      </button>
-      {open && (
-        <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
-          <label style={{ fontSize: 13, color: T.text }} htmlFor="plan-income">Renda líquida do mês (o que cai na conta, somando todos os trabalhos)</label>
-          <input id="plan-income" value={inc} onChange={(e) => setInc(e.target.value)} inputMode="decimal" placeholder="R$" style={inputStyle} />
-          <label style={{ fontSize: 13, color: T.text }} htmlFor="plan-reserve">Quanto guardar por mês na reserva</label>
-          <input id="plan-reserve" value={res} onChange={(e) => setRes(e.target.value)} inputMode="decimal" placeholder="R$" style={inputStyle} />
-          <button onClick={() => {
-            const i = inc.trim() ? parseMoney(inc) : 0;
-            const r = res.trim() ? parseMoney(res) : 0;
-            if (!(i >= 0) || !(r >= 0)) { setMsg("Valores inválidos."); return; }
-            fin.setPlan({ income: i, reserveMonthly: r });
-            setMsg("Plano salvo."); setOpen(false);
-          }} style={btnPrimary}>Salvar plano</button>
-        </div>
-      )}
-      {msg && <div style={{ fontSize: 13, color: T.accentSoft, marginTop: 8 }}>{msg}</div>}
-    </Section>
-  );
-}
-
 /* ----- contas e faturas vencendo ----- */
-function DueStrip({ finance, today, fin }) {
-  const monthKey = today.slice(0, 7);
-  const dToday = Number(today.slice(8));
-  const bills = recurringStatus(finance, monthKey, today)
-    .filter((r) => !r.done && (r.overdue || r.due - dToday <= 5))
-    .map((r) => ({ key: `r${r.id}`, label: r.name, overdue: r.overdue, when: r.overdue ? `atrasada desde dia ${r.due}` : r.due === dToday ? "vence hoje" : `dia ${r.due}`, amount: r.amount, btn: r.type === "in" ? "Recebi" : "Paguei", act: () => fin.confirmRecurring(r.id, r.amount, monthKey, today) }));
-  const inv = [];
-  (finance.cards || []).forEach((c) => {
-    cardSummary(finance, c, today).invoices.forEach((i) => {
-      if (i.paid || !i.closed) return;
-      const daysTo = Math.round((parseKey(i.due) - parseKey(today)) / 86400000);
-      if (!i.overdue && daysTo > 5) return;
-      inv.push({ key: `c${c.id}${i.key}`, label: `Fatura ${c.name}`, overdue: i.overdue, when: i.overdue ? `venceu ${i.due.slice(8)}/${i.due.slice(5, 7)}` : daysTo === 0 ? "vence hoje" : `vence ${i.due.slice(8)}/${i.due.slice(5, 7)}`, amount: i.total, btn: "Paguei", act: () => fin.payInvoice(c.id, i.key, i.total, today) });
-    });
-  });
-  const list = [...inv, ...bills];
-  if (!list.length) return null;
-  return (
-    <div data-pn="" style={{ marginTop: 12, border: `1px solid ${list.some((r) => r.overdue) ? T.danger : T.border}`, background: T.panel2, padding: "10px 12px" }}>
-      {list.some((r) => r.overdue)
-        ? <div style={{ fontSize: 14, fontWeight: 700, letterSpacing: 1, color: T.danger, marginBottom: 6 }}>ATRASADO</div>
-        : <div style={{ fontSize: 14, fontWeight: 600, color: T.text, marginBottom: 6 }}>Vence em breve</div>}
-      {list.map((r) => (
-        <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0" }}>
-          <span style={{ flex: 1, minWidth: 0, fontSize: 14, color: r.overdue ? T.danger : T.text }}>
-            {r.label} <span style={{ color: T.muted, fontSize: 12 }}>{r.when}</span>
-          </span>
-          <button onClick={r.act} style={{ ...btnPrimary, padding: "8px 12px", fontSize: 13 }}>{r.btn} {brl(r.amount)}</button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 /* ----- lançamento rápido: valor → conta ou cartão → categoria ----- */
-function QuickEntry({ finance, today, fin }) {
+function QuickEntry({ finance, today, fin, onSaved }) {
   const [type, setType] = useState("out");
   const [amount, setAmount] = useState("");
   const accounts = liveAccounts(finance);
   const cards = finance.cards || [];
-  const [payWith, setPayWith] = useState(defaultAccountId(finance) || "");
+  /* os gastos reais dele são no cartão: o cartão já vem escolhido */
+  const [payWith, setPayWith] = useState(() => ((finance.cards || [])[0] ? finance.cards[0].id : defaultAccountId(finance) || ""));
   const [inst, setInst] = useState(1);
   const [more, setMore] = useState(false);
   const [date, setDate] = useState(today);
@@ -9160,6 +8398,7 @@ function QuickEntry({ finance, today, fin }) {
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const showToast = (id, text) => {
+    if (onSaved) { onSaved(id, text); return; }
     setToast({ id, text });
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setToast(null), 5000);
@@ -9208,7 +8447,7 @@ function QuickEntry({ finance, today, fin }) {
           </button>
         ))}
       </div>
-      <input id="quick-amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="R$ 0,00" aria-label="Valor"
+      <input id="quick-amount" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="R$ 0,00" aria-label="Valor"
         style={{ ...inputStyle, width: "100%", marginTop: 10, fontFamily: F.display, fontSize: 34, padding: "8px 12px", textAlign: "center" }} />
 
       <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
@@ -9223,11 +8462,11 @@ function QuickEntry({ finance, today, fin }) {
       <div style={{ marginTop: 10 }}>
         <div style={{ fontSize: 13, color: T.muted, marginBottom: 6 }}>{type === "out" ? "Pagar com" : "Entrou em"}</div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {accounts.map((a) => (
-            <button key={a.id} onClick={() => { setPayWith(a.id); setInst(1); }} aria-pressed={!card && accountId === a.id} style={chipStyle(!card && accountId === a.id)}>{(ACCOUNT_KINDS[a.kind] || {}).icon} {a.name}</button>
-          ))}
           {type === "out" && cards.map((c) => (
             <button key={c.id} onClick={() => setPayWith(c.id)} aria-pressed={payWith === c.id} style={chipStyle(payWith === c.id)}>💳 {c.name} crédito</button>
+          ))}
+          {accounts.map((a) => (
+            <button key={a.id} onClick={() => { setPayWith(a.id); setInst(1); }} aria-pressed={!card && accountId === a.id} style={chipStyle(!card && accountId === a.id)}>{(ACCOUNT_KINDS[a.kind] || {}).icon} {a.name}</button>
           ))}
         </div>
         {card && (
@@ -9242,14 +8481,11 @@ function QuickEntry({ finance, today, fin }) {
         )}
       </div>
 
-      {type === "out" && !card && (
-        <div style={{ display: "flex", gap: 6, marginTop: 10 }} role="group" aria-label="Envelope">
-          {[[false, "Variáveis"], [true, "Livre sem culpa"]].map(([v, label]) => (
-            <button key={label} onClick={() => setFree(v)} aria-pressed={free === v} style={{ ...chipStyle(free === v), flex: 1 }}>{label}</button>
-          ))}
-        </div>
-      )}
-      {type === "out" && parseMoney(amount) > 0 && <CxOppLine finance={finance} today={today} value={parseMoney(amount)} />}
+      {type === "out" && card && parseMoney(amount) > 0 && (() => {
+        const key = invoiceFor(card, date || today);
+        const cur = (cardSummary(finance, card, today).invoices.find((i) => i.key === key) || { total: 0 }).total;
+        return <div style={{ marginTop: 10, padding: "8px 10px", border: `1px solid ${T.border}`, fontSize: 14 }}>Fatura de {monthShort(key)} vai para <b style={cxMono}>{brl(round2(cur + parseMoney(amount) / inst))}</b>{inst > 1 ? ` · e ${brl(round2(parseMoney(amount) / inst))}/mês até ${monthShort(addMonthsKey(key, inst - 1))}` : ""}</div>;
+      })()}
       <div style={{ fontSize: 13, color: T.muted, margin: "12px 0 6px" }}>Toque na categoria para salvar</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
         {cats.map((c) => (
@@ -9515,80 +8751,6 @@ function CardsPanel({ finance, today, fin }) {
 }
 
 /* ----- o que eu devo: tudo é cartão (o cheque especial também) ----- */
-function OwePanel({ finance, today, fin }) {
-  const cards = finance.cards || [];
-  const legacy = (finance.debts || []).filter((d) => d.balance > 0);
-  const saved = (finance.plan && finance.plan.debtBudget) || 0;
-  const [budget, setBudget] = useState(saved ? String(saved).replace(".", ",") : "");
-  if (!cards.length && !legacy.length) return null;
-  const rows = cards.map((c) => {
-    const sm = cardSummary(finance, c, today);
-    const late = round2(sm.invoices.filter((i) => i.overdue).reduce((a, i) => a + i.total, 0));
-    const old = round2(cardOldDebts(finance, c, today).reduce((a, g) => a + g.total, 0));
-    return { c, owed: sm.used, late, old };
-  }).filter((r) => r.owed > 0).sort((a, z) => (z.c.rate == null ? -1 : z.c.rate) - (a.c.rate == null ? -1 : a.c.rate));
-  const total = round2(rows.reduce((a, r) => a + r.owed, 0) + legacy.reduce((a, d) => a + d.balance, 0));
-  const b = parseMoney(budget);
-  const sim = b > 0 && rows.length ? simulateCardDebt(finance, today, b) : null;
-  const dueNow = round2(cards.reduce((a, c) => a + cardSummary(finance, c, today).invoices.filter((i) => !i.paid && i.key <= today.slice(0, 7)).reduce((t, i) => t + i.total, 0), 0));
-  const noRate = rows.filter((r) => r.c.rate == null);
-  return (
-    <Section title="O que eu devo">
-      <div style={{ textAlign: "center", marginBottom: 10 }}>
-        <div style={{ fontFamily: F.display, fontSize: 40, lineHeight: 1.05, color: total > 0 ? T.danger : T.good, fontVariantNumeric: "tabular-nums" }}>{brl(total)}</div>
-        <div style={{ fontSize: 12, color: T.muted }}>tudo que está no cartão: faturas, parcelas que faltam, dívida antiga e rotativo</div>
-      </div>
-      {rows.length > 0 && (
-        <div style={{ marginBottom: 10 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: T.gold, letterSpacing: 0.4, marginBottom: 2 }}>ORDEM DE ATAQUE · JUROS MAIS CAROS PRIMEIRO</div>
-          {rows.map((r, i) => (
-            <div key={r.c.id} style={{ display: "flex", gap: 8, alignItems: "baseline", padding: "6px 0", borderTop: `1px solid ${T.border}55` }}>
-              <span style={{ fontWeight: 700, color: i === 0 ? T.accent : T.muted, minWidth: 24 }}>{i + 1}º</span>
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: "block", fontSize: 15, color: T.text }}>💳 {r.c.name}</span>
-                <span style={{ display: "block", fontSize: 12, color: r.c.rate == null ? T.gold : T.muted }}>
-                  {r.c.rate == null ? "juros não informados" : `juros ${String(r.c.rate).replace(".", ",")}% ao mês`}{r.old > 0 ? ` · dívida antiga ${brl(r.old)}` : ""}{r.late > 0 ? ` · atrasado ${brl(r.late)}` : ""}
-                </span>
-              </span>
-              <span style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums", color: T.text }}>{brl(r.owed)}</span>
-            </div>
-          ))}
-        </div>
-      )}
-      {noRate.length > 0 && <div style={{ fontSize: 13, color: T.gold, marginBottom: 10, lineHeight: 1.5 }}>Informe os juros ao mês de {noRate.map((r) => r.c.name).join(", ")} no cartão. Sem isso a ordem de ataque e a data de quitação ficam erradas.</div>}
-      {rows.length > 0 && (
-        <div data-pn="" style={{ border: `1px solid ${T.border}`, background: T.panel2, padding: "10px 12px" }}>
-          <label htmlFor="owe-budget" style={{ fontSize: 13, color: T.text }}>Consigo pagar por mês nos cartões</label>
-          <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
-            <input id="owe-budget" value={budget} onChange={(e) => setBudget(e.target.value)} onBlur={() => { const v = parseMoney(budget); if (v >= 0 && v !== saved) fin.setDebtBudget(v); }} inputMode="decimal" placeholder="R$ 0,00" style={{ ...inputStyle, flex: 1 }} />
-          </div>
-          {dueNow > 0 && <div style={{ fontSize: 12, color: T.muted, marginTop: 6 }}>Faturas deste mês e atrasadas: {brl(dueNow)}. Pagar menos que isso gera rotativo.</div>}
-          {sim && !sim.stuck && (
-            <div style={{ marginTop: 8 }}>
-              <div style={{ fontSize: 13, color: T.muted }}>Livre de dívidas em</div>
-              <div style={{ fontFamily: F.display, fontSize: 30, color: T.text, lineHeight: 1.1 }}>{monthLabel(sim.end)}</div>
-              <div style={{ fontSize: 13, color: T.muted, marginTop: 2 }}>{sim.months} mês(es) · {brl(sim.interest)} de juros no caminho · sem compras novas no cartão</div>
-            </div>
-          )}
-          {sim && sim.stuck && <div style={{ fontSize: 13, color: T.danger, marginTop: 8, lineHeight: 1.5 }}>Com {brl(b)} por mês a dívida não diminui: os juros comem o pagamento. Aumente o valor ou troque a dívida por uma mais barata.</div>}
-          {!sim && <div style={{ fontSize: 12, color: T.muted, marginTop: 6 }}>Coloque o valor para ver quando você zera e quanto paga de juros.</div>}
-        </div>
-      )}
-      {legacy.length > 0 && (
-        <div style={{ marginTop: 12 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: T.gold, letterSpacing: 0.4, marginBottom: 4 }}>DÍVIDAS NO FORMATO ANTIGO</div>
-          {legacy.map((d) => (
-            <div key={d.id} style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 0", borderTop: `1px solid ${T.border}55` }}>
-              <span style={{ flex: 1, fontSize: 14 }}>{d.name} <span style={{ fontSize: 12, color: T.muted }}>· {brl(d.balance)}</span></span>
-              <button onClick={() => fin.convertDebt(d.id, today)} style={{ ...btnPrimary, padding: "7px 10px", fontSize: 13 }}>Converter em cartão</button>
-            </div>
-          ))}
-        </div>
-      )}
-    </Section>
-  );
-}
-
 /* dívida que já existia neste cartão: fatura parcelada / acordo, ou saldo devedor (rotativo, cheque especial usado) */
 function OldDebtForm({ card, today, fin, onDone }) {
   const [mode, setMode] = useState("parcelado");
