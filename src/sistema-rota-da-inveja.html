@@ -1087,6 +1087,7 @@ function App() {
   const [confirmRelapse, setConfirmRelapse] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
   const [dock, setDock] = useState(null);
+  const [pSheet, setPSheet] = useState(null);
   const [scrollOpen, setScrollOpen] = useState(false);
   const [dailyReq, setDailyReq] = useState(0);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -2104,14 +2105,14 @@ function App() {
       {tab === "dash" && <AgendaStrip state={state} onMark={markBlock} onOpen={() => { setTab("goals"); setDailyReq(Date.now()); }} />}
       {tab === "dash" && (
         <CampScene state={state} rank={rank} lvl={lvl} into={into} need={need} title={title} daysLeft={daysLeft} nfDays={nfDays}
-          onOpenTree={() => { setTab("profile"); setTimeout(() => { const el = document.getElementById("arvore"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 350); }}
+          onOpenTree={() => { setTab("profile"); setPSheet("tree"); }}
           onNoFap={() => setDock("nofap")}
           onShop={() => setTab("shop")} />
       )}
       {tab === "dash" && (
         <StatusDock state={state} nfDays={nfDays} open={dock} setOpen={setDock}
           review={reviewPending(state)} onReview={() => setReviewOpen(true)}
-          onOpenTree={() => { setTab("profile"); setTimeout(() => { const el = document.getElementById("arvore"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 350); }}
+          onOpenTree={() => { setTab("profile"); setPSheet("tree"); }}
           onStartNoFap={startNoFap} onRelapse={relapse} />
       )}
 
@@ -2147,6 +2148,8 @@ function App() {
 
         {tab === "profile" && (
           <ProfileTab
+            sheet={pSheet}
+            setSheet={setPSheet}
             state={state}
             lvl={lvl}
             rank={rank}
@@ -3917,7 +3920,7 @@ function HunterChamber({ state, lvl, rank, title, into, need }) {
   const POS = [[44, 560], [104, 610], [195, 640], [286, 610], [346, 560]];
   const hexA = (h, a) => `${h}${Math.round(a * 255).toString(16).padStart(2, "0")}`;
   return (
-    <div ref={box} className="scene-box" style={{ position: "relative", marginBottom: 14 }}>
+    <div ref={box} className="scene-box" style={{ position: "relative", marginBottom: 8, marginLeft: "auto", marginRight: "auto", width: `min(100%, calc((100dvh - 318px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 0.5417))` }}>
       <style>{SCENE_CSS}</style>
       <div style={{ position: "relative", width: "100%", aspectRatio: "390 / 720", overflow: "hidden", border: `1px solid #142033`, background: "radial-gradient(ellipse at 50% 62%, #12203a 0%, #070c18 55%, #04060d 100%)" }}>
         <svg viewBox="0 0 390 720" width="100%" height="100%" aria-hidden="true" style={{ position: "absolute", inset: 0 }}>
@@ -4061,7 +4064,7 @@ function ShopScene({ shop, coins, history, onBuy, onAdd, onRemove, priceOf = (it
   return (
     <div ref={box} className="scene-box" style={{ position: "relative" }}>
       <style>{SCENE_CSS}{SHOP_CSS}</style>
-      <div style={{ position: "relative", width: "100%", aspectRatio: `390 / ${H}`, overflow: "hidden", border: `1px solid ${T.border}`, background: "linear-gradient(180deg, #0b0f1f 0%, #151a33 30%, #22182a 100%)" }}>
+      <div style={{ position: "relative", width: `min(100%, calc((100dvh - 160px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * ${(390 / H).toFixed(4)}))`, margin: "0 auto", aspectRatio: `390 / ${H}`, overflow: "hidden", border: `1px solid ${T.border}`, background: "linear-gradient(180deg, #0b0f1f 0%, #151a33 30%, #22182a 100%)" }}>
         <svg viewBox={`0 0 390 ${H}`} width="100%" height="100%" aria-hidden="true" style={{ position: "absolute", inset: 0 }}>
           <circle cx="40" cy="30" r="1.3" fill="#fff" opacity=".8" /><circle cx="300" cy="20" r="1" fill="#fff" opacity=".7" /><circle cx="360" cy="60" r="1.2" fill="#fff" opacity=".6" />
           <path d="M 10 120 L 195 30 L 380 120 L 380 140 L 10 140 Z" fill="#5b1a1f" />
@@ -5132,7 +5135,11 @@ function ClassGate({ state, lvl, onStart, onChoose, onSummon }) {
   );
 }
 
-function AttrSheet({ state }) {
+function AttrBox({ sheet, a, onClose, children }) {
+  if (sheet) return <MapSheet title={null} onClose={onClose} backLabel="Fechar">{children}</MapSheet>;
+  return <div data-pn="" style={{ marginTop: 10, padding: 12, border: `1px solid ${T.border}`, background: T.panel2 }}>{children}</div>;
+}
+function AttrSheet({ state, sheet }) {
   const [sel, setSel] = useState(null);
   const a = sel && ATTR_INFO[sel] ? sel : null;
   const pts = a ? state.attrs[a] || 0 : 0;
@@ -5151,7 +5158,7 @@ function AttrSheet({ state }) {
         ))}
       </div>
       {a ? (
-        <div data-pn="" style={{ marginTop: 10, padding: 12, border: `1px solid ${T.border}`, background: T.panel2 }}>
+        <AttrBox sheet={sheet} a={a} onClose={() => setSel(null)}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
             <span style={{ fontFamily: F.display, fontSize: 22, color: T.text }}>{ATTR_INFO[a].icon} {a}</span>
             <span style={{ fontSize: 13, color: T.accentSoft }}>Nv {attrLevel(pts)} · {pts % 100}/100 para o Nv {attrLevel(pts) + 1}</span>
@@ -5179,8 +5186,8 @@ function AttrSheet({ state }) {
               </div>
             ))
           )}
-        </div>
-      ) : (
+        </AttrBox>
+      ) : sheet ? null : (
         <div style={{ fontSize: 12, color: T.muted, textAlign: "center", marginTop: 6 }}>Toque num atributo para ver o que ele mede e de onde vêm os pontos. 100 pontos = 1 nível.</div>
       )}
     </div>
@@ -5577,7 +5584,7 @@ function FixedWeekPanel({ fixedWeek, onBump, onSave }) {
 }
 
 /* ==================== PERFIL ==================== */
-function ProfileTab({ state, lvl, rank, title, into, need, nfDays, taxa, daysLeft, onImport, onAddAttr, onRemoveAttr, onTheme, onFont, onBackup, onUnlock, onStartQuest, onChooseClass, onSummon, onRenameFinal, onName, onDeadline, onDiaryDeadline, onRestart }) {
+function ProfileTab({ sheet, setSheet, state, lvl, rank, title, into, need, nfDays, taxa, daysLeft, onImport, onAddAttr, onRemoveAttr, onTheme, onFont, onBackup, onUnlock, onStartQuest, onChooseClass, onSummon, onRenameFinal, onName, onDeadline, onDiaryDeadline, onRestart }) {
   const items = (state.fixedWeek && state.fixedWeek.items) || [];
   const avg = items.length ? items.reduce((a, i) => a + i.count, 0) / items.length : 0;
   const stats = [
@@ -5596,30 +5603,35 @@ function ProfileTab({ state, lvl, rank, title, into, need, nfDays, taxa, daysLef
   }
   return (
     <>
-      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
-        <button onClick={() => setSettings(true)} aria-label="Abrir ajustes" style={{ ...navBtn, width: "auto", padding: "0 12px", fontSize: 15, display: "flex", alignItems: "center", gap: 6 }}>
-          <span aria-hidden="true" style={{ fontSize: 18 }}>⚙</span> Ajustes
-        </button>
-      </div>
       <HunterChamber state={state} lvl={lvl} rank={rank} title={title} into={into} need={need} />
+      <AttrSheet state={state} sheet />
+      <div style={{ display: "flex", gap: 5, marginTop: 8 }}>
+        {[["tree", "🌳", "Árvore"], ["evo", "⛓", "Evolução"], ["stats", "📊", "Números"], ["levels", "▲", "Níveis"], ["cfg", "⚙", "Ajustes"]].map(([id, ic, lb]) => (
+          <button key={id} onClick={() => (id === "cfg" ? setSettings(true) : setSheet(id))} aria-label={lb}
+            style={{ flex: "1 1 auto", minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 3, height: 30, padding: "0 4px", background: "transparent", border: `1px solid ${T.border}`, color: T.muted, fontFamily: F.ui, fontSize: 11.5, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden" }}>
+            <span aria-hidden="true" style={{ fontSize: 12 }}>{ic}</span><span>{lb}</span>
+          </button>
+        ))}
+      </div>
 
-      <Section title="Atributos">
-        <AttrSheet state={state} />
-      </Section>
-
-      <div id="arvore" style={{ scrollMarginTop: 70 }} />
-      <TreeStages state={state} />
-      <EvolutionPanel state={state} onUnlock={onUnlock} onStartQuest={onStartQuest} onChooseClass={onChooseClass} onSummon={onSummon} onRenameFinal={onRenameFinal} />
-
-      <Section title="Estatísticas">
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
-          {stats.map(([label, value, color]) => (
-            <Stat key={label} label={label} value={value} color={color || undefined} />
-          ))}
-        </div>
-      </Section>
-
-      <LevelPath lvl={lvl} xp={state.xp} />
+      {sheet === "tree" && <MapSheet title={null} onClose={() => setSheet(null)} backLabel="Fechar"><TreeStages state={state} /></MapSheet>}
+      {sheet === "evo" && (
+        <MapSheet title={null} onClose={() => setSheet(null)} backLabel="Fechar">
+          <EvolutionPanel state={state} onUnlock={onUnlock} onStartQuest={onStartQuest} onChooseClass={onChooseClass} onSummon={onSummon} onRenameFinal={onRenameFinal} />
+        </MapSheet>
+      )}
+      {sheet === "stats" && (
+        <MapSheet title={null} onClose={() => setSheet(null)} backLabel="Fechar">
+          <Section title="Estatísticas">
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+              {stats.map(([label, value, color]) => (
+                <Stat key={label} label={label} value={value} color={color || undefined} />
+              ))}
+            </div>
+          </Section>
+        </MapSheet>
+      )}
+      {sheet === "levels" && <MapSheet title={null} onClose={() => setSheet(null)} backLabel="Fechar"><LevelPath lvl={lvl} xp={state.xp} /></MapSheet>}
     </>
   );
 }
@@ -6007,7 +6019,7 @@ function MapScene({ params, children }) {
     return () => clearInterval(id);
   }, [html]);
   return (
-    <div className="rb" style={{ position: "relative", width: "min(100%, calc((100vh - 270px) * 0.609))", minWidth: 260, aspectRatio: "390 / 640", margin: "0 auto", overflow: "hidden", border: `1px solid ${T.border}`, borderRadius: 14, background: "#0d1734" }}>
+    <div className="rb" style={{ position: "relative", width: `min(100%, calc((100dvh - 300px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 0.609))`, minWidth: 260, aspectRatio: "390 / 640", margin: "0 auto", overflow: "hidden", border: `1px solid ${T.border}`, borderRadius: 14, background: "#0d1734" }}>
       <style>{REBIRTH_CSS + MAP_CSS}</style>
       <div ref={boxRef} aria-hidden="true" style={{ position: "absolute", inset: 0 }} dangerouslySetInnerHTML={{ __html: html }} />
       {children}
@@ -7668,7 +7680,7 @@ function cx2Model(fin, today) {
   /* cartão */
   let fat = null, used = 0;
   (fin.cards || []).forEach((cd) => { used = round2(used + cardSummary(fin, cd, today).used); });
-  if (card) {
+  const mkFat = (card) => {
     const sm = cardSummary(fin, card, today);
     const unpaid = sm.invoices.filter((i) => !i.paid && i.total > 0);
     const due = unpaid.find((i) => i.closed) || null;
@@ -7676,19 +7688,22 @@ function cx2Model(fin, today) {
     const show = due || open;
     const closeDate = invoiceCloseDate(card, open.key);
     const toClose = Math.max(0, cx2Days(today, closeDate));
-    const proj = round2(open.total + ritmoCard * toClose);
+    const rc = round2(novas7.filter((e) => e.cardId === card.id).reduce((a, e) => a + e.amount, 0) / 7);
+    const proj = round2(open.total + rc * toClose);
     const list = fin.entries.filter((e) => e.cardId === card.id && !e.cardPayment && e.invoice === show.key);
     const pix = list.filter(cx2Pix);
     const sumL = (l) => round2(l.reduce((a, e) => a + e.amount, 0));
     const antecip = list.filter((e) => e.antecipada);
     const antigas = list.filter((e) => { const p = cx2Inst(e); return p && p.k > 1 && !e.antecipada; });
-    fat = {
-      card, show, isDue: !!due, open, closeDate, toClose, proj, limit: card.limit || 0, used: sm.used,
+    return {
+      card, ritmo: rc, show, isDue: !!due, open, closeDate, toClose, proj, limit: card.limit || 0, used: sm.used,
       pixN: pix.length, pix: sumL(pix), pixCost: round2(pix.reduce((a, e) => a + cx2PixCost(e), 0)),
       antecip: sumL(antecip), antigas: sumL(antigas), novas: round2(sumL(list) - sumL(antecip) - sumL(antigas)),
       next: unpaid.filter((i) => i.key > show.key).map((i) => ({ key: i.key, total: i.total })),
     };
-  }
+  };
+  const fats = (fin.cards || []).map(mkFat);
+  fat = fats[0] || null;
   const debts = round2((fin.debts || []).reduce((a, d) => a + (d.balance || 0), 0));
   const dt = round2(used + debts);
   const peak = Math.max(c.peak || 0, dt);
@@ -7710,7 +7725,7 @@ function cx2Model(fin, today) {
       ...(nextPay.slice(0, 7) !== mk ? recurringStatus(fin, nextPay.slice(0, 7), today).filter((r) => !r.done).map((r) => ({ ...r, date: `${nextPay.slice(0, 7)}-${String(r.due).padStart(2, "0")}` })) : [])]
       .filter((r) => r.date < nextPay && !r.cardId);
     const C = round2(recs.reduce((a, r) => a + (r.amount || 0), 0));
-    const cardOwed = fat ? round2((fat.isDue ? fat.show.total : 0) + fat.open.total) : 0;
+    const cardOwed = round2(fats.reduce((a, x) => a + (x.isDue ? x.show.total : 0) + x.open.total, 0));
     const P = planoVivo ? Math.min(cardOwed, plano.valor) : 0;
     const T2 = round2(cardOwed - P);
     const B = Number(c.colchao) || 0;
@@ -7726,7 +7741,7 @@ function cx2Model(fin, today) {
   novasMes.forEach((e) => { byCat[e.cat] = round2((byCat[e.cat] || 0) + e.amount); });
   const acao = c.acoes.find((a) => !a.done) || null;
   return {
-    c, ritmo, ritmoCard, fat, dt, debts, peak, plano, planoVivo, livre, parts,
+    c, ritmo, ritmoCard, fat, fats, dt, debts, peak, plano, planoVivo, livre, parts,
     mes: { total: round2(novasMes.reduce((a, e) => a + e.amount, 0)), pixN: novasMes.filter(cx2Pix).length, n: novasMes.length, byCat: Object.entries(byCat).sort((a, b) => b[1] - a[1]) },
     acao,
   };
@@ -7811,7 +7826,18 @@ function CaixaV2({ finance, fin, today, onLancar }) {
           sub={livreOk ? <>ritmo: <b style={{ color: m.ritmo > Math.max(0, m.livre) ? T.danger : T.good }}>{cx2Brl0(m.ritmo)}/dia</b></> : "informe o saldo e o dia do salário"}
           bar={livreOk ? <Cx2Bar parts={[{ from: 0, to: ritmoPct, color: T.accent }, { from: ritmoPct, to: 100, color: m.ritmo > Math.max(0, m.livre) ? T.danger : T.track }]} /> : null}
           go={livreOk ? "ABRIR ›" : "CONFIGURAR ›"} />
-        {f ? (
+        {m.fats.length > 1 ? (() => {
+          const tot = round2(m.fats.reduce((a, x) => a + x.show.total, 0));
+          const lim = m.fats.reduce((a, x) => a + (x.limit || 0), 0);
+          const due = m.fats.some((x) => x.isDue);
+          const late = m.fats.some((x) => x.isDue && x.show.overdue);
+          return (
+            <Cx2Tile label={`Faturas · ${m.fats.length} cartões`} onClick={() => go("fatura")}
+              value={cx2Brl0(tot)} valueColor={late ? T.danger : due ? T.gold : T.text}
+              sub={<>{m.fats.slice(0, 3).map((x) => <span key={x.card.id} style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{x.card.name} <b style={{ color: x.isDue ? (x.show.overdue ? T.danger : T.gold) : T.text }}>{cx2Brl0(x.show.total)}</b>{x.isDue ? (x.show.overdue ? " · atrasada" : ` · vence ${cx2Short(x.show.due)}`) : ""}</span>)}</>}
+              bar={<Cx2Bar parts={[{ from: 0, to: lim ? (tot / lim) * 100 : 0, color: T.gold }]} />} />
+          );
+        })() : f ? (
           <Cx2Tile label={f.isDue ? `A pagar · vence ${cx2Short(f.show.due)}` : `Fatura ${monthShort(f.show.key)}`} onClick={() => go("fatura")}
             value={cx2Brl0(f.show.total)} valueColor={f.isDue ? (f.show.overdue ? T.danger : T.gold) : T.text}
             sub={f.isDue ? (f.show.overdue ? "ATRASADA" : `próxima: ${cx2Brl0(f.open.total)}`) : <>fecha {cx2Short(f.closeDate)} · vai a <b style={{ color: f.proj > f.limit * 0.9 ? T.danger : T.text }}>{cx2Brl0(f.proj)}</b></>}
@@ -7882,12 +7908,23 @@ function Cx2Livre({ m, finance, today, go }) {
 }
 
 function Cx2Fatura({ m, fin, today }) {
-  const f = m.fat;
+  const [ci, setCi] = useState(0);
+  const f = (m.fats && m.fats[ci]) || m.fat;
   const [armed, setArmed] = useState(false);
   if (!f) return null;
   const s = f.show;
   return (
     <>
+      {m.fats && m.fats.length > 1 && (
+        <div style={{ display: "flex", gap: 6, marginBottom: 12, overflowX: "auto" }}>
+          {m.fats.map((x, k) => (
+            <button key={x.card.id} onClick={() => { setCi(k); setArmed(false); }} aria-pressed={k === ci}
+              style={{ flex: "1 0 auto", minHeight: 40, padding: "0 12px", background: k === ci ? "rgba(111,216,255,0.12)" : "none", border: `1px solid ${k === ci ? T.accent : T.border}`, color: k === ci ? T.text : T.muted, fontFamily: F.ui, fontWeight: 700, fontSize: 14, cursor: "pointer", whiteSpace: "nowrap" }}>
+              {x.card.name} · {cx2Brl0(x.show.total)}
+            </button>
+          ))}
+        </div>
+      )}
       <div style={cx2Big(s.overdue ? T.danger : T.text)}>{brl(s.total)}</div>
       <div style={{ fontSize: 14.5, color: T.muted, marginTop: 6 }}>
         {f.isDue ? <>fatura de {monthShort(s.key)} · {s.overdue ? <b style={{ color: T.danger }}>venceu {cx2Short(s.due)}</b> : <>vence {cx2Short(s.due)}</>}</> : <>fecha {cx2Short(f.closeDate)} · vence {cx2Short(s.due)}</>} · limite {brl(f.limit)}
@@ -7895,7 +7932,7 @@ function Cx2Fatura({ m, fin, today }) {
       {!f.isDue && (
         <>
           <Cx2Bar h={9} parts={[{ from: 0, to: f.limit ? (s.total / f.limit) * 100 : 0, color: T.gold }, { from: f.limit ? (s.total / f.limit) * 100 : 0, to: f.limit ? (f.proj / f.limit) * 100 : 0, color: `${T.danger}aa` }]} />
-          <div style={{ fontSize: 14, marginTop: 6 }}>No seu ritmo ({cx2Brl0(m.ritmoCard)}/dia no cartão) fecha em <b style={{ color: f.proj > f.limit * 0.9 ? T.danger : T.text }}>≈ {brl(f.proj)}</b>{f.proj > f.limit ? " — passa do limite" : ""}</div>
+          <div style={{ fontSize: 14, marginTop: 6 }}>No seu ritmo ({cx2Brl0(f.ritmo)}/dia neste cartão) fecha em <b style={{ color: f.proj > f.limit * 0.9 ? T.danger : T.text }}>≈ {brl(f.proj)}</b>{f.proj > f.limit ? " — passa do limite" : ""}</div>
         </>
       )}
       <div style={{ marginTop: 8 }}>
@@ -7927,16 +7964,19 @@ function Cx2Fatura({ m, fin, today }) {
 
 function Cx2Inimigo({ m, go }) {
   const dPct = m.peak > 0 ? Math.round(((m.peak - m.dt) / m.peak) * 100) : 0;
-  const f = m.fat;
   return (
     <>
       <div style={cx2Big(m.dt > 0 ? T.danger : T.good)}>{brl(m.dt)}</div>
       <div style={{ fontSize: 14.5, color: T.muted, marginTop: 6 }}>{m.dt > 0 ? `tudo o que você deve · ${dPct}% derrotado (pico ${brl(m.peak)})` : "nenhuma dívida aberta"}</div>
       {m.dt > 0 && <Cx2Bar h={12} parts={[{ from: 0, to: m.peak ? (m.dt / m.peak) * 100 : 100, color: T.danger }, { from: m.peak ? (m.dt / m.peak) * 100 : 100, to: 100, color: T.good }]} />}
       <div style={{ marginTop: 8 }}>
-        {f && f.isDue && <Cx2Row k={`Fatura a pagar (${monthShort(f.show.key)})`} v={brl(f.show.total)} />}
-        {f && <Cx2Row k={`Fatura aberta (${monthShort(f.open.key)})`} v={brl(f.open.total)} />}
-        {f && f.next.length > 0 && <Cx2Row k={`Parcelas até ${monthShort(f.next[f.next.length - 1].key)}`} v={brl(f.next.reduce((a, n) => a + n.total, 0))} />}
+        {(m.fats || []).map((f) => { const nm = m.fats.length > 1 ? ` · ${f.card.name}` : ""; return (
+          <React.Fragment key={f.card.id}>
+            {f.isDue && <Cx2Row k={`Fatura a pagar (${monthShort(f.show.key)})${nm}`} v={brl(f.show.total)} />}
+            <Cx2Row k={`Fatura aberta (${monthShort(f.open.key)})${nm}`} v={brl(f.open.total)} />
+            {f.next.length > 0 && <Cx2Row k={`Parcelas até ${monthShort(f.next[f.next.length - 1].key)}${nm}`} v={brl(f.next.reduce((a, n) => a + n.total, 0))} />}
+          </React.Fragment>
+        ); })}
         {m.debts > 0 && <Cx2Row k="Outras dívidas" v={brl(m.debts)} />}
         {m.plano && <Cx2Row k={`${m.plano.nome} (plano${m.plano.ate ? ` até ${cx2Short(m.plano.ate)}` : ""})`} v={`− ${brl(m.plano.valor)}`} vColor={m.planoVivo ? T.good : T.danger} sub={m.planoVivo ? null : "prazo passou sem o dinheiro entrar"} />}
         {m.plano && <Cx2Row k={m.plano.valor >= m.dt ? "Sobra depois do plano" : "Falta depois do plano"} v={brl(Math.abs(m.plano.valor - m.dt))} vColor={m.plano.valor >= m.dt ? T.good : T.danger} />}
