@@ -1,7 +1,7 @@
 /* Service worker do Sistema: guarda o app no celular para abrir sem internet.
    Os dados do usuário não passam por aqui: ficam no armazenamento do navegador. */
-const VERSION = "sistema-v74";
-const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
+const VERSION = "sistema-v76";
+const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png", "./arte/montanha.webp", "./arte/pergaminho.webp"];
 const CDN = ["cdnjs.cloudflare.com", "fonts.googleapis.com", "fonts.gstatic.com"];
 
 self.addEventListener("install", (event) => {
