@@ -5256,7 +5256,7 @@ function ProfileTab({ sheet, setSheet, state, lvl, rank, title, into, need, nfDa
   }
   return (
     <>
-      <PerfilCena state={state} nfDays={nfDays} onAttr={() => setSheet("attrs")} onFolha={(id) => (id === "cfg" ? setSettings(true) : setSheet(id))} />
+      <PerfilCena state={state} nfDays={nfDays} lvl={lvl} rank={rank} title={title} into={into} need={need} onAttr={() => setSheet("attrs")} onFolha={(id) => (id === "cfg" ? setSettings(true) : setSheet(id))} />
       {sheet === "attrs" && <MapSheet title="Atributos" onClose={() => setSheet(null)} backLabel="Fechar"><AttrSheet state={state} /></MapSheet>}
 
       {sheet === "tree" && <MapSheet title={null} onClose={() => setSheet(null)} backLabel="Fechar"><TreeStages state={state} /></MapSheet>}
@@ -6893,68 +6893,66 @@ function v3Arvore(cv, alvo) {
   raf = requestAnimationFrame(quadro);
   return () => { morto = true; cancelAnimationFrame(raf); const x = gl.getExtension("WEBGL_lose_context"); if (x) x.loseContext(); };
 }
-function V3Estrela({ antes, hoje }) {
-  const cx = 84, cy = 98, r = 52, top = Math.max(100, ...(antes || []), ...hoje);
-  const P = (v, R) => v.map((x, i) => { const t = -Math.PI / 2 + (i * 2 * Math.PI) / 5; return [cx + Math.cos(t) * R * x, cy + Math.sin(t) * R * x]; });
-  const S = (v, R) => P(v, R).map((q) => q.map((n) => n.toFixed(1)).join(",")).join(" ");
-  const n = (v) => v.map((x) => Math.max(0.03, x / top));
-  return (
-    <svg className="a" style={{ left: 12, top: 14, overflow: "visible" }} width="176" height="170" aria-hidden="true">
-      {[1, 0.66, 0.33].map((k) => <polygon key={k} points={S([k, k, k, k, k], r)} fill="none" stroke="#6b4a2c" strokeOpacity={k === 1 ? 0.7 : 0.3} />)}
-      {hoje.some((x) => x > 0) && <polygon points={S(n(hoje), r)} fill="#c07a22" fillOpacity=".5" stroke="#8a4d0c" strokeWidth="2.5" />}
-      {antes && antes.some((x) => x > 0) && <polygon points={S(n(antes), r)} fill="#2b1a0e" fillOpacity=".28" stroke="#2b1a0e" strokeWidth="1.6" strokeDasharray="3 3" />}
-      {P([1, 1, 1, 1, 1], r + 13).map(([x, y], i) => <text key={i} x={i === 1 ? x - 1 : i === 4 ? x + 1 : i === 2 ? x + 6 : i === 3 ? x - 6 : x} y={y + (i === 0 ? 2 : i === 2 || i === 3 ? 9 : -9)} textAnchor="middle" fontSize="14" fontWeight="600" fill="#2b1a0e">{CORE_ATTRS[i]}</text>)}
-    </svg>
-  );
-}
-function PerfilCena({ state, nfDays, onFolha, onAttr }) {
+function PerfilCena({ state, nfDays, lvl, rank, title, into, need, onFolha, onAttr }) {
   const st = treeStageInfo(state), est = arvore60(st.pct);
   const foto = (state.treeSnaps || [])[0] || null;
   const e0 = foto ? arvore60(foto.pct || 0) : est;
   const today = dayKey(new Date()), start = state.routeStart || today;
-  const [ver, setVer] = useState(null);
-  const vv = ver == null ? est : ver;
-  const [div, setDiv] = useState(foto ? 0.5 : 0);
-  const alvo = useRef({}); alvo.current = { antes: e0, hoje: vv, div: foto ? div : 0 };
+  const [cmp, setCmp] = useState(false);
+  const compara = !!foto && cmp;
+  const [div, setDiv] = useState(0.5);
+  const alvo = useRef({}); alvo.current = { antes: e0, hoje: est, div: compara ? div : 0 };
   const gl = useRef(null), caixa = useRef(null), [semGl, setSemGl] = useState(false);
   useEffect(() => { const f = v3Arvore(gl.current, alvo); if (!f) setSemGl(true); return f || undefined; }, []);
   const arrasta = (e) => { if (!e.buttons && e.pointerType === "mouse") return; const b = caixa.current.getBoundingClientRect(); setDiv(Math.max(0.08, Math.min(0.92, (e.clientX - b.left) / b.width))); };
-  const hojeV = CORE_ATTRS.map((a) => state.attrs[a] || 0);
   const s = state.lastWeekSummary, ws = weekStartKey(new Date());
   const na = (d) => d >= ws && d <= today, jr = state.journal || {};
   const diario = Array.from({ length: 7 }, (_, i) => addDays(ws, i)).filter((d) => d <= today && pageOk(jr[d])).length;
   const xpS = (state.history || []).filter((x) => na(x.date)).reduce((t, x) => t + (x.xp || 0), 0);
   const L = [["Metas", s ? s.wins : null, state.weeklies.filter((g) => g.done).length], ["Diário", s ? s.diaryDays : null, diario], ["XP", s ? s.xp : null, xpS], ["NoFap seguido", null, nfDays]];
-  const seca = foto ? dryFlags(state).map((d, i) => (d ? CORE_ATTRS[i] : null)).filter(Boolean) : [];
-  const dom = addDays(weekStartKey(new Date(`${start > today ? start : today}T12:00:00`)), 7);
+  const maior = Math.max(...CORE_ATTRS.map((a) => state.attrs[a] || 0));
   return (
-    <V3Tela aba="profile" inteiro atras={<div className="a" style={{ inset: -20, background: `url(${arvorePintura(vv)}) 50% 50%/cover`, filter: "blur(14px) brightness(.3)" }} />}
-      topo={<h1 className="gt a" style={{ margin: 0, left: 18, top: 14, fontSize: 34, lineHeight: 1, textShadow: "0 2px 8px #000" }}>Perfil</h1>}>
+    <V3Tela aba="profile" inteiro atras={<div className="a" style={{ inset: -20, background: `url(${arvorePintura(est)}) 50% 50%/cover`, filter: "blur(14px) brightness(.3)" }} />}
+      topo={
+        <button className="a s" onClick={() => onFolha("levels")} aria-label={`${state.heroName || "Herói sem nome"}, nível ${lvl}. Ver os níveis`} style={{ left: 18, top: 10, width: 236 }}>
+          <span className="gt corta" style={{ display: "block", fontSize: 30, lineHeight: "32px" }}>{state.heroName || "Herói sem nome"}</span>
+          <span className="corta" style={{ display: "block", fontSize: 15, lineHeight: "19px", fontWeight: 600 }}>Nível {lvl}, Rank {rank}, {title}</span>
+          <span style={{ display: "block", height: 7, marginTop: 6, background: "#fff3", borderRadius: 4 }}><span style={{ display: "block", height: 7, borderRadius: 4, width: `${Math.min(100, (into / need) * 100)}%`, background: "linear-gradient(90deg,#e2470f,#ffb02e)" }} /></span>
+          <span style={{ display: "block", fontSize: 14, lineHeight: "19px", color: "#dcd2c0" }}>Faltam {need - into} XP para o nível {lvl + 1}</span>
+        </button>}>
       <div ref={caixa} className="a" style={{ left: 0, top: 0, width: 390, height: 560, overflow: "hidden", background: "#0c101e" }}>
-        {semGl && <img src={arvorePintura(vv)} alt="" className="a" style={{ width: 390, height: 560, objectFit: "cover", objectPosition: "50% 100%" }} />}
+        {semGl && <img src={arvorePintura(est)} alt="" className="a" style={{ width: 390, height: 560, objectFit: "cover", objectPosition: "50% 100%" }} />}
         <canvas ref={gl} width="780" height="1120" className="a" aria-hidden="true" style={{ left: 0, top: 0, width: 390, height: 560, display: semGl ? "none" : "block" }} />
         <V3Vida h={560} opt={{ w: 390, h: 560, cume: [-300, -300], chao: 300, sempreNoite: 1 }} />
-        <div className="a" style={{ inset: 0, background: "linear-gradient(#060a14b0,#0000 18%,#0000 68%,#060a14e8)" }} />
-        {foto && (<>
-          <div className="a" style={{ left: 390 * div - 2, top: 64, width: 4, height: 466, background: "linear-gradient(90deg,#2a1b10,#a87b45 45%,#2a1b10)", boxShadow: "0 0 12px #000" }} />
+        <div className="a" style={{ inset: 0, background: "linear-gradient(#060a14d0,#060a1488 16%,#0000 28%,#0000 66%,#060a14f0)" }} />
+        {!compara && <button className="a" aria-label={`Árvore no estágio ${est} de 60. Ver os estágios`} onClick={() => onFolha("tree")} style={{ left: 0, top: 120, width: 390, height: 330 }} />}
+        {compara && (<>
+          <div className="a" style={{ left: 390 * div - 2, top: 120, width: 4, height: 410, background: "linear-gradient(90deg,#2a1b10,#a87b45 45%,#2a1b10)", boxShadow: "0 0 12px #000" }} />
           <button className="a" aria-label="Arraste para comparar antes e hoje" onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) arrasta(e); }}
             onKeyDown={(e) => { if (e.key === "ArrowLeft") setDiv((d) => Math.max(0.08, d - 0.05)); if (e.key === "ArrowRight") setDiv((d) => Math.min(0.92, d + 0.05)); }}
             style={{ left: 390 * div - 24, top: 330, width: 48, height: 48, zIndex: 4, touchAction: "none", borderRadius: "50%", background: "radial-gradient(circle at 38% 30%,#7a7a80,#2c2b30 70%)", boxShadow: "0 0 0 2px #15131a,0 0 22px #ffb34788", textAlign: "center", fontSize: 21, fontWeight: 700, lineHeight: "46px" }}>‹ ›</button>
+          <div className="lb" style={{ left: 18 }}><b>{v3Data(addDays(foto.week, 6))}</b>Estágio {e0}</div>
+          <div className="lb" style={{ right: 18, textAlign: "right" }}><b style={{ color: "#ffb85c" }}>Hoje</b>Estágio {est}</div>
         </>)}
-        <input type="range" className="a" min="1" max="60" value={vv} onChange={(e) => { const v = +e.target.value; setVer(v === est ? null : v); }} aria-label="Espiar outro estágio da árvore" style={{ left: 60, width: 270, top: 418, height: 44, zIndex: 4, accentColor: "#ffb347", margin: 0 }} />
-        {foto && <div className="lb" style={{ left: 18 }}><b>{v3Data(addDays(foto.week, 6))}</b>Estágio {e0} de 60</div>}
-        <button className="lb" style={foto ? { right: 18, textAlign: "right", zIndex: 4 } : { left: 18, right: 18, zIndex: 4 }} onClick={() => setVer(null)}><b style={{ color: "#ffb85c", fontSize: foto ? 27 : 34, lineHeight: foto ? "27px" : "34px" }}>{ver != null ? "Espiando" : foto ? "Hoje" : "Este é o seu antes"}</b>Estágio {vv} de 60{ver != null ? ", toque para voltar" : ""}</button>
+        {!compara && <div className="lb" style={{ left: 18, width: foto ? 230 : 354, pointerEvents: "none" }}><b>Árvore {est} de 60</b>{(state.finals || []).length ? "Cresce a cada marco cumprido" : "Começa a crescer com o primeiro objetivo final"}</div>}
       </div>
+      {foto && <button className="lk a s" style={compara ? { left: 0, right: 0, margin: "0 auto", width: 120, textAlign: "center", top: 422, zIndex: 4 } : { right: 18, top: 474, zIndex: 4 }} onClick={() => setCmp(!cmp)}>{compara ? "Parar de comparar" : "Comparar com antes"}</button>}
       <div className="a" style={{ left: 10, width: 370, top: 528, height: 250, background: "url(arte/pergaminho.webp) 0 0/100% 100%", color: "#26161a", filter: "drop-shadow(0 -4px 14px #000b)", zIndex: 3 }}>
-        <button className="a" style={{ left: 8, top: 10, width: 188, height: 176 }} onClick={onAttr} aria-label={`Atributos: ${CORE_ATTRS.map((a) => `${a} ${state.attrs[a] || 0}`).join(", ")}`}><V3Estrela antes={foto ? foto.pts : null} hoje={hojeV} /></button>
-        {foto ? (<>
-          <div className="a" style={{ left: 206, right: 18, top: 16 }}>{L.map(([n, a, b]) => <div key={n} className="row"><span>{n}</span><s>{a == null ? "" : a}</s><u>{a == null ? "" : "→"}</u><b>{b}</b></div>)}</div>
-          <div className="a" style={{ left: 206, right: 18, top: 156, fontSize: 14, lineHeight: "17px", fontWeight: 700 }}>{seca.length ? `${seca[0]} não cresceu.` : "Semana passada → esta"}</div>
-        </>) : (
-          <div className="a" style={{ left: 206, right: 20, top: 22, fontSize: 14, lineHeight: "18px", fontWeight: 700 }}>Guardei esta árvore como ponto de partida.<div style={{ marginTop: 10, color: "#5c3f33" }}>Domingo, {fmtDM(dom)}, dá para comparar com a nova.</div><div style={{ marginTop: 10 }}>A primeira meta cumprida acende um lado da estrela.</div></div>
+        {compara ? (
+          <div className="a" style={{ left: 24, right: 24, top: 18 }}>
+            <div className="row" style={{ gridTemplateColumns: "minmax(0,1fr) 110px 90px", color: "#5c3f33" }}><span>Resultado</span><span style={{ textAlign: "right" }}>Semana passada</span><span style={{ textAlign: "right" }}>Esta semana</span></div>
+            {L.slice(0, 3).map(([n, a, b], k) => <div key={n} className="row" style={{ gridTemplateColumns: "minmax(0,1fr) 110px 90px", height: 38, fontSize: 16 }}><span>{["Metas cumpridas", "Páginas do diário", "XP ganho"][k]}</span><s style={{ fontSize: 18 }}>{a == null ? "sem dado" : a}</s><b style={{ fontSize: 20 }}>{b}</b></div>)}
+          </div>
+        ) : (
+          <button className="a" style={{ left: 20, right: 20, top: 12, width: 330 }} onClick={onAttr} aria-label={`Seus atributos: ${CORE_ATTRS.map((a) => `${a}, ${state.attrs[a] || 0} pontos`).join("; ")}. Ver o que cada um mede`}>
+            {CORE_ATTRS.map((a) => { const v = state.attrs[a] || 0; return (
+              <span key={a} style={{ display: "grid", gridTemplateColumns: "88px 1fr 76px", alignItems: "center", gap: 10, height: 36, fontSize: 16, fontWeight: 600 }}>
+                <span>{a}</span><span style={{ height: 9, borderRadius: 5, background: "#26161a26", overflow: "hidden" }}><span style={{ display: "block", height: 9, borderRadius: 5, width: `${(v / Math.max(100, maior)) * 100}%`, background: v === maior && v > 0 ? "#b05a10" : "#c98a34" }} /></span><span style={{ textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>{v} pontos</span>
+              </span>); })}
+          </button>
         )}
-        <div className="a" style={{ left: 20, right: 20, bottom: 6, display: "flex", justifyContent: "space-between" }}>
-          {[["tree", "Árvore"], ["evo", "Evolução"], ["stats", "Números"], ["levels", "Níveis"], ["cfg", "Ajustes"]].map(([id, n]) => <button key={id} className="lk" onClick={() => onFolha(id)}>{n}</button>)}
+        <div className="a" style={{ left: 24, right: 24, bottom: 6, display: "flex", justifyContent: "space-between" }}>
+          {[["evo", "Evolução"], ["stats", "Números"], ["cfg", "Ajustes"]].map(([id, n]) => <button key={id} className="lk" style={{ fontSize: 16, padding: "0 6px" }} onClick={() => onFolha(id)}>{n}</button>)}
         </div>
       </div>
     </V3Tela>
