@@ -269,8 +269,8 @@ function finalStatus(f, today, routeEnd) {
   return { eff, left, overdue: !f.done && left < 0, idle, msDone: ms.filter((m) => m.done).length, msTotal: ms.length };
 }
 const REVIEW_ATTR = 20;
-const REVIEW_DAYS = 3; /* domingo, segunda e terça */
-/* revisão pendente: a semana que fechou ainda sem revisão, até terça */
+const REVIEW_DAYS = 3; /* sábado, domingo e segunda */
+/* revisão pendente: a semana que fechou ainda sem revisão, até segunda */
 function reviewPending(s, now = new Date()) {
   const sum = s && s.lastWeekSummary;
   if (!sum) return null;
@@ -305,7 +305,7 @@ const ATTR_MAP = {
 /* o que cada atributo mede e o que o alimenta */
 const ATTR_INFO = {
   "Vigor": { icon: "💪", def: "Corpo e aparência: treino, sono, alimentação, cuidado pessoal.", feeds: "metas e mínimos marcados com Vigor (treino, sono)" },
-  "Estratégia": { icon: "♟️", def: "Mente que decide bem: faculdade, estudo, trading com processo, revisão das decisões, leitura.", feeds: "metas e mínimos marcados com Estratégia (estudo, backtest) e a revisão de domingo (+20)" },
+  "Estratégia": { icon: "♟️", def: "Mente que decide bem: faculdade, estudo, trading com processo, revisão das decisões, leitura.", feeds: "metas e mínimos marcados com Estratégia (estudo, backtest) e a revisão da semana (+20)" },
   "Domínio": { icon: "⛓️", def: "Autocontrole: NoFap, diário, mínimos, celular longe, não agir no impulso.", feeds: "diário (+10), semana de NoFap (+50), mínimos e metas de Domínio" },
   "Influência": { icon: "🗣️", def: "Lidar com pessoas: comunicação, vendas, negociação, presença social, relacionamento.", feeds: "metas e mínimos marcados com Influência (vendas da Yatta, conversas)" },
   "Riqueza": { icon: "🪙", def: "Dinheiro real: Caixa em dia, dívida caindo, reserva subindo, renda extra.", feeds: "pagamento de dívida (+10), mês com reserva maior (+30), metas de Riqueza" },
@@ -381,7 +381,7 @@ const SKILLS = [
   { id: "forca2", attr: "Vigor", tier: 2, cost: 1, req: 3, icon: "🛌", name: "Recuperação", desc: "Semana com todos os mínimos de Vigor em 7/7 rende +25 XP." },
   { id: "forca3", attr: "Vigor", tier: 3, cost: 2, req: 6, icon: "🛡️", name: "Corpo de Aço", desc: "+20% de XP em metas de Vigor (no lugar dos 10%)." },
   { id: "intelecto1", attr: "Estratégia", tier: 1, cost: 1, req: 1, icon: "📖", name: "Mente Afiada", desc: "+10% de XP em metas de Estratégia." },
-  { id: "intelecto2", attr: "Estratégia", tier: 2, cost: 1, req: 3, icon: "♟️", name: "Estrategista", desc: "Toda semana vencida no domingo rende +25 XP." },
+  { id: "intelecto2", attr: "Estratégia", tier: 2, cost: 1, req: 3, icon: "♟️", name: "Estrategista", desc: "Toda semana vencida no sábado rende +25 XP." },
   { id: "intelecto3", attr: "Estratégia", tier: 3, cost: 2, req: 6, icon: "👁️", name: "Visão do Tabuleiro", desc: "Mostra quando você chega ao próximo nível e ao Rank S no ritmo atual." },
   { id: "disciplina1", attr: "Domínio", tier: 1, cost: 1, req: 1, icon: "⛓️", name: "Hábito", desc: "+10% de XP em metas de Domínio." },
   { id: "disciplina2", attr: "Domínio", tier: 2, cost: 1, req: 3, icon: "🔥", name: "Vontade de Ferro", desc: "Uma meta semanal não cumprida por mês é perdoada, sem penalidade." },
@@ -510,7 +510,7 @@ function totalXPForLevel(target) {
 }
 const attrLevel = (pts) => Math.floor((pts || 0) / 100);
 
-/* ==================== DATAS (semana dom–sáb) ==================== */
+/* ==================== DATAS (semana de sábado em sábado) ==================== */
 const dayKey = (d) => {
   const x = new Date(d);
   return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
@@ -518,7 +518,7 @@ const dayKey = (d) => {
 function weekStartKey(d) {
   const x = new Date(d);
   x.setHours(0, 0, 0, 0);
-  x.setDate(x.getDate() - x.getDay());
+  x.setDate(x.getDate() - ((x.getDay() + 1) % 7)); /* a semana começa no sábado */
   return dayKey(x);
 }
 const monthKey = (d) => {
@@ -1175,6 +1175,11 @@ function App() {
     /* antes do Dia 1 a rota ainda não começou: nenhuma virada de semana ou mês é processada */
     if (s.routeStart && s.routeStart > today) return s;
     const thisWeek = weekStartKey(now);
+    /* a semana do Dia 1 é a primeira: nada de antes dela é fechado nem cobrado */
+    if (s.routeStart) {
+      const w0 = weekStartKey(new Date(`${s.routeStart}T12:00:00`));
+      if (!s.lastWeek || s.lastWeek < w0) s = { ...s, lastWeek: w0 };
+    }
     const thisMonth = monthKey(now);
     let xp = s.xp, coins = s.coins, streak = s.streak;
     let attrs = { ...s.attrs };
@@ -1279,7 +1284,7 @@ function App() {
         streak = 0;
         log("info", gap ? "Semana(s) inteira(s) sem abrir o app. Streak zerado." : "Semana sem nenhum registro. Streak zerado.", 0);
       }
-      /* resumo da semana que fechou, para a revisão de domingo */
+      /* resumo da semana que fechou, para a revisão da semana */
       if (s.lastWeek) {
         const ws = s.lastWeek, we = addDays(s.lastWeek, 6);
         const inWeek = (d) => d >= ws && d <= we;
@@ -1848,7 +1853,7 @@ function App() {
     spawnFloat("+10 XP", true);
     return applyXP(ns, 10, "📈 Juros Compostos: pagamento de dívida", {});
   });
-  /* revisão de domingo: +20 XP e +20 de Estratégia, uma vez por semana */
+  /* revisão da semana: +20 XP e +20 de Estratégia, uma vez por semana */
   function saveReview(rv) {
     setState((s) => {
       if (!rv || (s.reviews || {})[rv.week]) return s;
@@ -1858,7 +1863,7 @@ function App() {
       const attrLog = srcAdd(s.attrLog, "Estratégia", "revisao", REVIEW_ATTR);
       const review = { ...rv, plans: s.weeklies.filter((g) => plans[g.id] && plans[g.id].trim()).map((g) => ({ title: g.title, text: plans[g.id].trim() })), doneAt: Date.now() };
       spawnFloat(`+${REVIEW_XP} XP · Estratégia +${REVIEW_ATTR}`, true);
-      return applyXP({ ...s, weeklies, attrs, attrLog, reviews: { ...(s.reviews || {}), [rv.week]: review } }, REVIEW_XP, "📜 Revisão de domingo feita");
+      return applyXP({ ...s, weeklies, attrs, attrLog, reviews: { ...(s.reviews || {}), [rv.week]: review } }, REVIEW_XP, "📜 Revisão da semana feita");
     });
   }
 
@@ -2271,7 +2276,7 @@ function WeeklyXPChart({ history, weekStart }) {
               boxShadow: v !== 0 ? `0 0 8px ${v > 0 ? T.glow : T.danger}` : "none",
             }} />
             <div style={{ fontSize: 9, color: isToday ? T.accentSoft : T.muted, marginTop: 5, fontFamily: F.ui, fontWeight: isToday ? 700 : 400 }}>
-              {WEEKDAYS_PT[i]}
+              {WEEKDAYS_PT[days[i].getDay()]}
             </div>
           </div>
         );
@@ -2576,7 +2581,7 @@ function rebirthTreeSVG(p) {
       });
     });
   }
-  /* frutos: uma revisão de domingo feita = um fruto dourado (sorteio próprio, não mexe na forma) */
+  /* frutos: uma revisão da semana feita = um fruto dourado (sorteio próprio, não mexe na forma) */
   const fruitAt = (t, key, x, y) => o.push(`<g data-fruit="${esc(key)}" class="rb-fruit" style="cursor:pointer"><path d="M ${f(x)} ${f(y - 5)} q 1 -4 4 -5" stroke="#5a3a1a" stroke-width="1.3" fill="none"/>
         <circle cx="${f(x)}" cy="${f(y)}" r="6.4" fill="url(#${U}Fruit)" stroke="#8a5206" stroke-width=".6"/><circle cx="${f(x - 2)}" cy="${f(y - 2.2)}" r="1.7" fill="#fffbe6" opacity=".85"/>
         <circle cx="${f(x)}" cy="${f(y)}" r="12" fill="transparent"/></g>`);
@@ -3618,10 +3623,10 @@ function StatusDock({ state, nfDays, open, setOpen, review, onReview, onOpenTree
       )}
 
       {open === "rev" && (
-        <MapSheet title="Revisões" kicker="DOMINGO" color={T.gold} onClose={close} backLabel="Fechar">
+        <MapSheet title="Revisões" kicker="SÁBADO" color={T.gold} onClose={close} backLabel="Fechar">
           {review && (
             <button onClick={() => { close(); onReview(); }} style={{ ...btnPrimary, width: "100%", marginBottom: 12, background: T.gold, borderColor: T.gold, color: "#1a1204" }}>
-              📜 Fazer a revisão de domingo · +{REVIEW_XP} XP
+              📜 Fazer a revisão da semana · +{REVIEW_XP} XP
             </button>
           )}
           <ReviewHistory reviews={state.reviews} />
@@ -3808,7 +3813,7 @@ function ShopScene({ shop, coins, history, onBuy, onAdd, onRemove, priceOf = (it
       })()}
       {sheet && sheet.kind === "merchant" && (
         <MapSheet title="Como ganhar moedas" kicker="O MERCADOR" color="#facc15" onClose={() => setSheet(null)} backLabel="Fechar">
-          {[["Meta cumprida (20% do XP)", "E 5 · D 10 · C 20 · B 40 · A 80 · S 160"], ["Objetivo final", "+400"], ["Página do diário (1ª do dia)", "+2"], ["Revisão de domingo", "+4"], ["Todos os mínimos em 5/7 na virada", "+6"], ["Cada semana de NoFap", "+30"], ["Estrategista, Recuperação, Cofre", "+5 a +8 cada"], ["Juros Compostos (dívida paga)", "+2"], ["Olho do Mercador / Lorde do Ouro", "+10% / +20% em tudo"]].map(([a, b2]) => (
+          {[["Meta cumprida (20% do XP)", "E 5 · D 10 · C 20 · B 40 · A 80 · S 160"], ["Objetivo final", "+400"], ["Página do diário (1ª do dia)", "+2"], ["Revisão da semana", "+4"], ["Todos os mínimos em 5/7 na virada", "+6"], ["Cada semana de NoFap", "+30"], ["Estrategista, Recuperação, Cofre", "+5 a +8 cada"], ["Juros Compostos (dívida paga)", "+2"], ["Olho do Mercador / Lorde do Ouro", "+10% / +20% em tudo"]].map(([a, b2]) => (
             <div key={a} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "6px 0", borderTop: `1px solid ${T.border}55`, fontSize: 14 }}>
               <span>{a}</span><span style={{ color: T.coin, textAlign: "right" }}>{b2}</span>
             </div>
@@ -4721,7 +4726,7 @@ function ClassGate({ state, lvl, onStart, onChoose, onSummon }) {
         {row("NoFap sem cair", `${pr.nofapDays}/${QUEST_DAYS}`, pr.nofapDays >= QUEST_DAYS)}
         {row("Diário escrito todos os dias", `${pr.diaryDays}/${QUEST_DAYS}`, pr.diaryDays >= QUEST_DAYS)}
         {row("Semanas vencidas", `${pr.weeksWon}/2`, pr.weeksWon >= 2)}
-        {pr.waitingWeek && <div style={{ fontSize: 12, color: T.accentSoft, marginTop: 6 }}>Os 14 dias acabaram. Falta fechar a semana no domingo.</div>}
+        {pr.waitingWeek && <div style={{ fontSize: 12, color: T.accentSoft, marginTop: 6 }}>Os 14 dias acabaram. Falta fechar a semana no sábado.</div>}
       </div>
     );
   }
@@ -4957,10 +4962,10 @@ function ReviewScreen({ state, sum, onSave, onClose, onGoals }) {
     onClose();
   };
   return (
-    <div role="dialog" aria-label="Revisão de domingo" style={{ position: "fixed", inset: 0, zIndex: 60, background: T.bg, overflowY: "auto" }}>
+    <div role="dialog" aria-label="Revisão da semana" style={{ position: "fixed", inset: 0, zIndex: 60, background: T.bg, overflowY: "auto" }}>
       <div style={{ maxWidth: 560, margin: "0 auto", padding: "calc(14px + env(safe-area-inset-top, 0px)) 16px 40px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <h2 style={{ flex: 1, margin: 0, fontFamily: F.display, fontSize: 28, color: T.accentSoft, fontWeight: 600 }}>📜 Revisão de domingo</h2>
+          <h2 style={{ flex: 1, margin: 0, fontFamily: F.display, fontSize: 28, color: T.accentSoft, fontWeight: 600 }}>📜 Revisão da semana</h2>
           <button onClick={onClose} aria-label="Fechar revisão" style={{ background: "none", border: `1px solid ${T.border}`, color: T.text, fontSize: 18, width: 40, height: 40, cursor: "pointer" }}>✕</button>
         </div>
         <div style={{ fontSize: 13, color: T.muted, margin: "4px 0 12px" }}>Semana de {fmtDM(sum.week)} a {fmtDM(addDays(sum.week, 6))} · {sum.won ? "vencida" : "abaixo da linha"}</div>
@@ -5031,7 +5036,7 @@ function ReviewScreen({ state, sum, onSave, onClose, onGoals }) {
 function ReviewHistory({ reviews }) {
   const list = Object.values(reviews || {}).sort((a, b) => (a.week < b.week ? 1 : -1));
   const [open, setOpen] = useState(null);
-  if (!list.length) return <div style={{ fontSize: 13, color: T.muted }}>A primeira revisão abre no domingo, depois que a semana fechar.</div>;
+  if (!list.length) return <div style={{ fontSize: 13, color: T.muted }}>A primeira revisão abre no sábado, depois que a semana fechar.</div>;
   return list.map((r) => {
     const st = r.stats || {};
     const on = open === r.week;
@@ -5091,7 +5096,7 @@ function ShopTab({ shop, coins, history, onBuy, onAdd, onRemove, priceOf = (it) 
             ["Meta cumprida (20% do XP)", "E 5 · D 10 · C 20 · B 40 · A 80 · S 160"],
             ["Objetivo final", "+400"],
             ["Página do diário (1ª do dia)", "+2"],
-            ["Revisão de domingo", "+4"],
+            ["Revisão da semana", "+4"],
             ["Todos os mínimos em 5/7 na virada", "+6"],
             ["Cada semana de NoFap", "+30"],
             ["Estrategista, Recuperação, Cofre", "+5 a +8 cada"],
@@ -5207,7 +5212,7 @@ function FixedWeekPanel({ fixedWeek, onBump, onSave }) {
   return (
     <Section title="Missão fixa" accent={T.gold} glow="rgba(251,191,36,0.35)">
       <div style={{ fontSize: 12, color: T.muted, marginBottom: 10, lineHeight: 1.5 }}>
-        Seus {items.length} mínimo(s). Preencha no domingo ou toque no + quando lembrar. +{FIXED_XP_PER_DAY} XP por dia cumprido; todos em {FIXED_TARGET}/7 ou mais rendem +{FIXED_BONUS} XP na virada da semana.
+        Seus {items.length} mínimo(s). Preencha na sexta ou toque no + quando lembrar. +{FIXED_XP_PER_DAY} XP por dia cumprido; todos em {FIXED_TARGET}/7 ou mais rendem +{FIXED_BONUS} XP na virada da semana.
       </div>
       {items.map((it) => {
         const hit = it.count >= FIXED_TARGET;
@@ -5449,7 +5454,7 @@ function BackupPanel({ state, onImport, onBackup }) {
         <div style={{ color: persisted ? T.good : T.muted }}>
           {persisted === null ? "Armazenamento: verificando…" : persisted ? "Armazenamento protegido ✓" : "Armazenamento comum: se o celular ficar sem espaço, o navegador pode apagar os dados."}
         </div>
-        <div style={{ color: T.muted, fontSize: 12, lineHeight: 1.5 }}>Os dados ficam neste celular. Faça um backup por semana, na revisão de domingo, e guarde no Drive.</div>
+        <div style={{ color: T.muted, fontSize: 12, lineHeight: 1.5 }}>Os dados ficam neste celular. Faça um backup por semana, na revisão da semana, e guarde no Drive.</div>
       </div>
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -6264,9 +6269,11 @@ function RouteMap({ state, nfDays, toggleItem, addItem, removeItem, fx, bumpFixe
   if (allW.length > 11) {
     /* rota longa: as semanas de agora e as próximas, depois um ponto por mês */
     const base0 = curW < S0 ? S0 : curW;
-    const near = allW.filter((w) => w.key >= addDays(base0, -7) && w.key <= addDays(base0, 28));
+    const near = allW.filter((w) => w.key >= addDays(base0, -7) && w.key <= addDays(base0, 21));
     const lim = near.length ? near[near.length - 1].mk : thisMonth;
-    stations = [...near, ...months.filter((m) => m.key > lim).map((m) => ({ ...m, kind: "m", mk: m.key, mes: m.short.toLowerCase() }))].slice(0, 11);
+    stations = [...near, ...months.filter((m) => m.key > lim).map((m) => ({ ...m, kind: "m", mk: m.key, mes: m.short.toLowerCase() }))];
+    while (stations.length > 15 && stations[0].key < base0) stations.shift();
+    if (stations.length > 15) stations = [...stations.slice(0, 14), stations[stations.length - 1]];
   }
   const mGoals = (k) => state.monthlies.filter((g) => (g.month || thisMonth) === k);
   const monthMarcos = (k) => state.finals.filter((f) => !f.done).flatMap((f) => (f.milestones || []).filter((m) => m.due && m.due.slice(0, 7) === k).map((m) => ({ f, m })));
@@ -6332,7 +6339,7 @@ function RouteMap({ state, nfDays, toggleItem, addItem, removeItem, fx, bumpFixe
         <MapSheet title={`Semana ${weekNo}`} kicker={`VOCÊ ESTÁ AQUI · ${fmtDM(weekStartKey(now))} A ${fmtDM(addDays(weekStartKey(now), 6))}`} color="#ffb02e" onClose={() => setOpen(null)}>
           <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
             <MapRing value={wDone} total={wl.length || 1} label={`${wDone}/${wl.length} metas`} color="#ffb02e" />
-            <div style={{ fontSize: 13, color: T.muted, lineHeight: 1.45 }}>Cada meta cumprida acende uma lanterna em volta da tocha. Falha até sábado: −{Math.round(PENALTY_RATE * 100)}% do XP dela.</div>
+            <div style={{ fontSize: 13, color: T.muted, lineHeight: 1.45 }}>Cada meta cumprida acende uma lanterna em volta da tocha. Falha até sexta: −{Math.round(PENALTY_RATE * 100)}% do XP dela.</div>
           </div>
           {wl.length ? wl.map((g) => <ObjRow key={g.id} g={g} link={linkOf(g)} color={linkOf(g) ? flagCol(linkOf(g)) : T.muted} onToggle={() => toggleItem("weeklies", g.id)} onOpen={() => setOpen(`g:weeklies:${g.id}`)} />)
             : <div style={{ fontSize: 14, color: T.muted, marginTop: 10 }}>Nenhuma meta nesta semana. Cadastre de 3 a 5.</div>}
@@ -6346,7 +6353,7 @@ function RouteMap({ state, nfDays, toggleItem, addItem, removeItem, fx, bumpFixe
           <MapSheet title={`Semana ${c.n}`} color={c.past ? "#22c55e" : "#9a6d3e"} onClose={() => setOpen(null)}>
             <div style={{ fontSize: 14, color: T.muted }}>De {fmtDM(c.key)} a {fmtDM(c.end)}{c.past ? ", já passou" : ""}</div>
             {c.goals.map((g) => <ObjRow key={g.id} g={g} link={linkOf(g)} color={linkOf(g) ? flagCol(linkOf(g)) : T.muted} locked onOpen={() => setOpen(`g:weekPlan:${g.id}`)} />)}
-            {!c.goals.length && <div style={{ fontSize: 15, lineHeight: 1.45, marginTop: 12 }}>{c.past ? "Esta parte da trilha já ficou para trás." : "Ainda sem metas. Você escolhe até 3 no domingo em que ela começa."}</div>}
+            {!c.goals.length && <div style={{ fontSize: 15, lineHeight: 1.45, marginTop: 12 }}>{c.past ? "Esta parte da trilha já ficou para trás." : "Ainda sem metas. Você escolhe até 3 no sábado em que ela começa."}</div>}
           </MapSheet>
         );
       })()}
@@ -6645,7 +6652,7 @@ function StatusCena({ state, lvl, rank, title, into, need, daysLeft, nfDays, onD
   const st = treeStageInfo(state), est = arvore60(st.pct);
   const alt = est <= 5 ? 6 + est * 3.2 + 6 : 112 * (0.24 + 0.78 * Math.pow((est - 5) / 55, 0.85));
   const passo = v3Passo(state, today, nav.diary);
-  const hojeI = now.getDay(), aura = RANK_BASE[rank] || "#ffb02e";
+  const hojeI = now.getDay(), hojeT = Math.max(0, week.findIndex((w) => w.key === today)), diaDe = (k) => V3_DIAS[parseKey(k).getDay()], aura = RANK_BASE[rank] || "#ffb02e";
   const ir = (p) => (p === "diario" ? nav.openBook() : p === "hoje" ? onDaily() : nav.go("goals"));
   /* o lacre solta uma faísca que acende a tocha de hoje; só então a meta é marcada */
   const carimba = () => {
@@ -6653,7 +6660,7 @@ function StatusCena({ state, lvl, rank, title, into, need, daysLeft, nfDays, onD
     if (ocupado.current) return;
     ocupado.current = true;
     const fim = () => { ocupado.current = false; if (passo.k === "meta") onToggle(passo.id); else onMark(passo.id, "done"); };
-    const f = document.createElement("i"), t = CAMP_TORCH[hojeI];
+    const f = document.createElement("i"), t = CAMP_TORCH[hojeT];
     let quieto = false; try { quieto = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { /* segue */ }
     if (quieto || !palco.current || !f.animate) { fim(); return; }
     f.className = "fais"; palco.current.appendChild(f);
@@ -6717,8 +6724,8 @@ function StatusCena({ state, lvl, rank, title, into, need, daysLeft, nfDays, onD
           <button className="a" aria-label={`Árvore no estágio ${est} de 60`} onClick={() => { setVer(null); setFolha({ k: "arvore" }); }} style={{ left: 262, top: 372, width: 86, height: 108 }} />
           <div className="leg s" style={{ left: 305, top: 528 - alt - 24, color: "#bff5e8" }}>Árvore {est} de 60</div>
           {week.map((w, i) => (
-            <button key={w.key} className={`a tag${w.key === today ? " h" : ""}`} onClick={() => setFolha({ k: "tocha", w, i })} aria-label={`${V3_DIAS[i]}: ${w.xp} XP`} style={{ left: V3_TAG[i][0], top: V3_TAG[i][1], width: 38, height: 92 }}>
-              <em style={{ left: V3_TAG[i][2] }}>{V3_DIAS[i].slice(0, 3)}</em>{w.key === today && !(w.xp > 0) && <i className="espera" style={{ left: V3_TAG[i][2] - 9 }} />}
+            <button key={w.key} className={`a tag${w.key === today ? " h" : ""}`} onClick={() => setFolha({ k: "tocha", w, i })} aria-label={`${diaDe(w.key)}: ${w.xp} XP`} style={{ left: V3_TAG[i][0], top: V3_TAG[i][1], width: 38, height: 92 }}>
+              <em style={{ left: V3_TAG[i][2] }}>{diaDe(w.key).slice(0, 3)}</em>{w.key === today && !(w.xp > 0) && <i className="espera" style={{ left: V3_TAG[i][2] - 9 }} />}
             </button>
           ))}
           <button className="a" onClick={() => nav.go("profile")} aria-label="Você. Abrir o Perfil" style={{ left: hero[0] - 22, top: hero[1] - 16, width: 44, height: 64 }} />
@@ -6756,7 +6763,7 @@ function StatusCena({ state, lvl, rank, title, into, need, daysLeft, nfDays, onD
           <div><button onClick={() => { setFolha(null); nav.go("goals"); }}>Ver a montanha</button></div></V3Folha>
       )}
       {folha && folha.k === "tocha" && (
-        <V3Folha titulo={`${V3_DIAS[folha.i]}, ${v3Data(folha.w.key)}`} onClose={() => setFolha(null)}>
+        <V3Folha titulo={`${diaDe(folha.w.key)}, ${v3Data(folha.w.key)}`} onClose={() => setFolha(null)}>
           <p>{folha.w.xp ? `${folha.w.xp} XP neste dia.` : folha.w.key === today ? "A tocha de hoje espera: qualquer XP acende." : folha.w.key < today ? "Nenhum XP: a tocha ficou apagada." : "Este dia ainda não chegou."}</p>
           {folha.w.items.length > 0 && <dl>{folha.w.items.slice(0, 8).map((x, j) => <div key={j}><dt>{x.text}</dt><dd>+{x.xp}</dd></div>)}</dl>}
         </V3Folha>
@@ -6861,7 +6868,7 @@ function MontanhaCena({ state, stops, curW, thisMonth, monthNome, mGoals, dailyD
           ))}
           {wl.length > 3 && <button className="linha" onClick={() => onOpen("week")}><span style={{ width: 44, textAlign: "center", fontSize: 20 }}>…</span><span>Ver as {wl.length} metas da semana</span></button>}
           {atual && wl.length < 3 && <button className="linha" style={{ color: "#4a2f25" }} onClick={() => onOpen("new:semana")}><span style={{ width: 44, textAlign: "center", fontSize: 28, fontWeight: 500 }}>+</span><span>Escrever a {["primeira", "segunda", "terceira"][wl.length]} meta</span></button>}
-        </>) : <p style={{ position: "absolute", margin: 0, left: 24, right: 24, top: 52, fontSize: 17, lineHeight: "23px", fontWeight: 600, textAlign: "center" }}>{sel.past ? "Esta parte da trilha já ficou para trás." : `As metas da semana ${sel.n} você escolhe no domingo, ${fmtDM(sel.key)}. No máximo 3.`}</p>}
+        </>) : <p style={{ position: "absolute", margin: 0, left: 24, right: 24, top: 52, fontSize: 17, lineHeight: "23px", fontWeight: 600, textAlign: "center" }}>{sel.past ? "Esta parte da trilha já ficou para trás." : `As metas da semana ${sel.n} você escolhe no sábado, ${fmtDM(sel.key)}. No máximo 3.`}</p>}
       </section>
       {toast && <div role="status" className="a" style={{ left: 16, right: 16, bottom: 74, zIndex: 9, background: T.accent, color: T.onAccent, padding: "9px 10px", fontSize: 15, fontWeight: 700, textAlign: "center" }}>{toast}</div>}
     </V3Tela>
@@ -7088,7 +7095,7 @@ function ObjectivesTab({ state, weeksLeft, monthName, nextMonthName, daysLeft, a
         <FixedWeekPanel fixedWeek={state.fixedWeek} onBump={bumpFixed} onSave={saveFixed} />
         <GoalList
           title="Metas da semana"
-          hint={`Meta não cumprida até sábado custa ${Math.round(PENALTY_RATE * 100)}% do XP dela; seu nível nunca cai. Faltam ${weeksLeft} semana(s) para o fim da rota.`}
+          hint={`Meta não cumprida até sexta custa ${Math.round(PENALTY_RATE * 100)}% do XP dela; seu nível nunca cai. Faltam ${weeksLeft} semana(s) para o fim da rota.`}
           items={state.weeklies}
           attrNames={attrNames}
           accent={CAT.week.color}
