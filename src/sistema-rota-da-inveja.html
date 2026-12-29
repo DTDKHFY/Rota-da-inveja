@@ -6264,7 +6264,7 @@ function RouteMap({ state, nfDays, toggleItem, addItem, removeItem, fx, bumpFixe
   if (!months.length) { const [y, m] = thisMonth.split("-").map(Number); months.push({ key: thisMonth, name: MONTHS_PT[m - 1], short: MONTH_SHORT[m - 1] }); }
   const S0 = weekStartKey(new Date(`${start}T12:00:00`)), curW = weekStartKey(now);
   const allW = [];
-  for (let k = S0, n = 1; k <= state.deadline && n < 120; k = addDays(k, 7), n++) { const end = addDays(k, 6), m = (end < state.deadline ? end : state.deadline).slice(0, 7); allW.push({ kind: "w", key: k, n, end, mk: m, mes: MONTH_SHORT[Number(m.slice(5)) - 1].toLowerCase() }); }
+  for (let k = S0, n = 1; k <= state.deadline && n < 120; k = addDays(k, 7), n++) { const end = addDays(k, 6), m = (end < state.deadline ? end : state.deadline).slice(0, 7); allW.push({ kind: "w", key: k, n, end, ini: k < start ? start : k, mk: m, mes: MONTH_SHORT[Number(m.slice(5)) - 1].toLowerCase() }); }
   let stations = allW;
   if (allW.length > 11) {
     /* rota longa: as semanas de agora e as próximas, depois um ponto por mês */
@@ -6351,7 +6351,7 @@ function RouteMap({ state, nfDays, toggleItem, addItem, removeItem, fx, bumpFixe
         const c = stops.find((x) => x.key === open.slice(2)); if (!c) return null;
         return (
           <MapSheet title={`Semana ${c.n}`} color={c.past ? "#22c55e" : "#9a6d3e"} onClose={() => setOpen(null)}>
-            <div style={{ fontSize: 14, color: T.muted }}>De {fmtDM(c.key)} a {fmtDM(c.end)}{c.past ? ", já passou" : ""}</div>
+            <div style={{ fontSize: 14, color: T.muted }}>De {fmtDM(c.ini || c.key)} a {fmtDM(c.end)}{c.past ? ", já passou" : ""}</div>
             {c.goals.map((g) => <ObjRow key={g.id} g={g} link={linkOf(g)} color={linkOf(g) ? flagCol(linkOf(g)) : T.muted} locked onOpen={() => setOpen(`g:weekPlan:${g.id}`)} />)}
             {!c.goals.length && <div style={{ fontSize: 15, lineHeight: 1.45, marginTop: 12 }}>{c.past ? "Esta parte da trilha já ficou para trás." : "Ainda sem metas. Você escolhe até 3 no sábado em que ela começa."}</div>}
           </MapSheet>
@@ -6913,7 +6913,7 @@ function MontanhaCena({ state, stops, curW, thisMonth, monthNome, mGoals, dailyD
       {(mes.length > 3 ? mes.slice(0, 2) : mes).map((g, i) => <V3Placa key={g.id} top={415 + i * 44} n={idx(g)} t={g.title} feito={g.done} onClick={() => onOpen(`g:monthlies:${g.id}`)} />)}
       {mes.length > 3 && <V3Placa top={503} n={-1} t={`e mais ${mes.length - 2}`} w={150} onClick={() => onOpen(`m:${thisMonth}`)} />}
       {mes.length < 3 && <V3Placa top={415 + mes.length * 44} n={-1} t={mes.length ? "+ outra meta do mês" : "+ escolher meta do mês"} w={mes.length ? 190 : 214} onClick={() => onOpen(`new:mes:${thisMonth}`)} />}
-      <button className="nivel" style={{ top: 553, zIndex: 3 }} onClick={() => onOpen(atual ? "week" : `w:${sel.key}`)}><b>Semana {sel.n}{atual ? ", agora" : ""}</b><span>{fmtDM(sel.key)} a {fmtDM(sel.end)}</span></button>
+      <button className="nivel" style={{ top: 553, zIndex: 3 }} onClick={() => onOpen(atual ? "week" : `w:${sel.key}`)}><b>Semana {sel.n}{atual ? ", agora" : ""}</b><span>{fmtDM(sel.ini || sel.key)} a {fmtDM(sel.end)}</span></button>
       <button className="lk a s" style={{ left: 136, top: 552, zIndex: 3 }} onClick={() => onOpen("daily")}>Hoje {dailyDone}/{dailyTotal}</button>
       <button className="lk a s" style={{ left: 208, top: 552, zIndex: 3 }} onClick={onList}>Lista</button>
       <section className="perg"><V3Papel />
