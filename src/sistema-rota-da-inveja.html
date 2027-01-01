@@ -6269,16 +6269,6 @@ function RouteMap({ state, nfDays, toggleItem, addItem, removeItem, fx, bumpFixe
   const S0 = weekStartKey(new Date(`${start}T12:00:00`)), curW = weekStartKey(now);
   const allW = [];
   for (let k = S0, n = 1; k <= state.deadline && n < 120; k = addDays(k, 7), n++) { const end = addDays(k, 6), m = (end < state.deadline ? end : state.deadline).slice(0, 7); allW.push({ kind: "w", key: k, n, end, ini: k < start ? start : weekIni(k), mk: m, mes: MONTH_SHORT[Number(m.slice(5)) - 1].toLowerCase() }); }
-  let stations = allW;
-  if (allW.length > 11) {
-    /* rota longa: as semanas de agora e as próximas, depois um ponto por mês */
-    const base0 = curW < S0 ? S0 : curW;
-    const near = allW.filter((w) => w.key >= addDays(base0, -7) && w.key <= addDays(base0, 21));
-    const lim = near.length ? near[near.length - 1].mk : thisMonth;
-    stations = [...near, ...months.filter((m) => m.key > lim).map((m) => ({ ...m, kind: "m", mk: m.key, mes: m.short.toLowerCase() }))];
-    while (stations.length > 15 && stations[0].key < base0) stations.shift();
-    if (stations.length > 15) stations = [...stations.slice(0, 14), stations[stations.length - 1]];
-  }
   const mGoals = (k) => state.monthlies.filter((g) => (g.month || thisMonth) === k);
   const monthMarcos = (k) => state.finals.filter((f) => !f.done).flatMap((f) => (f.milestones || []).filter((m) => m.due && m.due.slice(0, 7) === k).map((m) => ({ f, m })));
   const camps = months.map((m, i) => {
@@ -6291,8 +6281,7 @@ function RouteMap({ state, nfDays, toggleItem, addItem, removeItem, fx, bumpFixe
   const wDone = wl.filter((g) => g.done).length;
   const finals = state.finals;
   const flagCol = (f) => (f.done ? "#fde68a" : ATTR_HUE[(f.attrs || [])[0]] || "#facc15");
-  const stops = stations.map((w) => {
-    if (w.kind === "m") return w;
+  const stops = allW.map((w) => {
     const cur = w.key === curW;
     return { ...w, cur, past: w.key < curW, goals: cur ? wl : (state.weekPlan || []).filter((g) => g.week === w.key) };
   });
@@ -6324,7 +6313,7 @@ function RouteMap({ state, nfDays, toggleItem, addItem, removeItem, fx, bumpFixe
   const gSel = gOpen ? (state[gKey] || []).find((g) => String(g.id) === gOpen[2]) : null;
   return (
     <div style={{ marginTop: 6 }}>
-      <MontanhaCena state={state} stops={stops} curW={curW} thisMonth={thisMonth} monthNome={MONTHS_PT[now.getMonth()]} mGoals={mGoals} dailyDone={dailyDone} dailyTotal={dailyTotal}
+      <MontanhaCena state={state} months={camps} stops={stops} curW={curW} thisMonth={thisMonth} monthNome={MONTHS_PT[now.getMonth()]} mGoals={mGoals} dailyDone={dailyDone} dailyTotal={dailyTotal}
         onOpen={setOpen} onToggle={toggleItem} onList={onList} toast={toast} />
       {gSel && (
         <MapSheet title={gKey === "monthlies" ? "Meta do mês" : gKey === "weekPlan" ? "Meta planejada" : "Meta da semana"} color={linkOf(gSel) ? flagCol(linkOf(gSel)) : T.accent} onClose={() => setOpen(null)} backLabel="Fechar">
@@ -6861,7 +6850,7 @@ const v3Bandeira = (x, y, cor, h, n) => `<path d="M${x} ${y + 3}V${y - h}" strok
 function V3Papel() {
   return (<svg className="papelao" viewBox="0 0 378 184" aria-hidden="true"><g filter="url(#o3rasgo)"><rect x="5" y="5" width="368" height="174" fill="#8a6536" /><rect x="6.5" y="6.5" width="365" height="171" fill="url(#o3pap)" /></g><rect x="9" y="9" width="360" height="166" fill="#000" filter="url(#o3mancha)" /></svg>);
 }
-function V3Placa({ top, n, t, w = 250, feito, onClick }) {
+function V3Placa({ top, n, t, w = 246, feito, onClick }) {
   const d = `M2 2L${w - 18} 1L${w - 1} 19L${w - 19} 37L1 36L3 25L0 14Z`;
   return (
     <button className="placa" style={{ top, width: w }} onClick={onClick} aria-label={t}>
@@ -6871,18 +6860,33 @@ function V3Placa({ top, n, t, w = 250, feito, onClick }) {
   );
 }
 function V3Selo({ n }) { return n < 0 ? null : <span className="selo" style={V3_ESTR(n)}>{V3_ROM[n] || n + 1}</span>; }
-function MontanhaCena({ state, stops, curW, thisMonth, monthNome, mGoals, dailyDone, dailyTotal, open, onOpen, onToggle, onList, toast }) {
-  const cam = useRef(null), fundo = useRef(null);
-  const [pts, setPts] = useState([]);
+/* v83: cada acampamento é um mês, cada passo é uma semana; a trilha sobe em ziguezague até o cume */
+function v3Trilha(months, stops) {
+  const n = months.length, f = (a, b, t) => a + (b - a) * t;
+  const eixo = (y) => (y > 420 ? 320 : f(214, 320, Math.max(0, (y - 262) / 158)));
+  const camps = months.map((m, i) => {
+    const t = n === 1 ? 0.5 : i / (n - 1), y = f(544, 268, t), lado = i % 2 ? -1 : 1;
+    return { ...m, x: eixo(y) + lado * f(19, 15, t), y, lado };
+  });
+  const passos = []; let de = { x: 296, y: 584 };
+  camps.forEach((c, i) => {
+    const ws = stops.filter((w) => w.mk === c.key), dx = c.x - de.x, dy = c.y - de.y, L = Math.hypot(dx, dy) || 1;
+    /* folga para o passo não ficar embaixo da barraca */
+    const a = (i ? 13 : 20) / L, b = 1 - 13 / L, ang = (Math.atan2(dy, dx) * 180) / Math.PI;
+    ws.forEach((w, j) => {
+      const t = f(a, b, ws.length === 1 ? 0.5 : j / (ws.length - 1)), s = (j % 2 ? 1 : -1) * 1.7;
+      passos.push({ w, x: de.x + dx * t - (dy / L) * s, y: de.y + dy * t + (dx / L) * s, ang });
+    });
+    de = c;
+  });
+  return { camps, passos };
+}
+function MontanhaCena({ state, months, stops, curW, thisMonth, monthNome, mGoals, dailyDone, dailyTotal, open, onOpen, onToggle, onList, toast }) {
+  const fundo = useRef(null);
   const i0 = Math.max(0, stops.findIndex((c) => c.key === curW));
   const [selK, setSelK] = useState(null);
   const sel = stops.find((c) => c.key === selK) || stops[i0];
-  const N = stops.length;
-  React.useLayoutEffect(() => {
-    const p = cam.current; if (!p) return;
-    const L = p.getTotalLength();
-    setPts(stops.map((_, i) => { const q = p.getPointAtLength(L * (N === 1 ? 0.035 : 0.035 + (i / (N - 1)) * 0.91)); return [q.x, q.y]; }));
-  }, [N]);
+  const iS = stops.indexOf(sel), { camps, passos } = v3Trilha(months, stops), eu = passos[i0] || { x: 296, y: 578 };
   useV3Hora((h) => { if (fundo.current) fundo.current.style.filter = h < 5 || h >= 19 ? "brightness(.62) saturate(.8) hue-rotate(-14deg)" : h < 8 ? "brightness(1.12) saturate(1.1) hue-rotate(18deg)" : h < 17 ? "brightness(1.45) saturate(.85) hue-rotate(-40deg)" : "none"; });
   const fs = state.finals || [], idx = (g) => fs.findIndex((f) => f.id === g.goalId);
   const wl = [...(sel.goals || [])];
@@ -6899,11 +6903,9 @@ function MontanhaCena({ state, stops, curW, thisMonth, monthNome, mGoals, dailyD
       <img ref={fundo} src="arte/montanha.webp" alt="" className="a" style={{ left: -218, top: 0, width: 608, height: 912, maxWidth: "none", transition: "filter 2.4s", clipPath: "inset(0 0 68px 218px)" }} />
       <div className="a" style={{ inset: 0, background: "linear-gradient(180deg,#0b0716d9 0,#0b071688 7%,#0b071600 14%,#0b071600 38%,#0b07164d 48%,#0b071600 66%,#0b071699 100%)" }} />
       <svg className="a" style={{ left: 0, top: 0, overflow: "visible" }} width="390" height="844" aria-hidden="true">
-        <path d={V3_OT} fill="none" stroke="#000" strokeWidth="6" opacity=".35" /><path ref={cam} d={V3_OT} fill="none" stroke="#ffe2a6" strokeWidth="2.4" strokeDasharray="2 8" strokeLinecap="round" />
-        <g dangerouslySetInnerHTML={{ __html: fs.slice(0, 5).map((f, i) => v3Bandeira(band[i][0], band[i][1], V3_SELO[i], band[i][2], i)).join("") + '<path d="M30 404V548" stroke="#1c0f08" stroke-width="9"/><path d="M27 404V548" stroke="#76492a" stroke-width="1.5"/>' + v3Tenda(327, 508, 1, 1) + v3Vulto(350, 594, 0.78) + v3Fogueira(293, 590, 0.7) }} />
-        {pts.map(([x, y], i) => { const c = stops[i]; if (!c) return null; const on = c === sel; return (
-          <g key={c.key}><circle cx={x} cy={y} r="10.5" fill={on ? "#ffb347" : c.past ? "#5b3a16" : "#1a0f14"} stroke="#ffcf7a" strokeWidth="1.6" /><text x={x} y={y + 4.6} textAnchor="middle" fontSize={c.kind === "m" ? 9.5 : 13} fontWeight="700" fill={on ? "#2a160b" : "#ffe9c2"}>{c.kind === "m" ? c.mes : c.n}</text></g>
-        ); })}
+        {passos.map(({ w, x, y, ang }) => { const on = w === sel, ag = w.key === curW; return <ellipse key={w.key} cx={x} cy={y} rx={on || ag ? 4.4 : 3.1} ry={on || ag ? 2.9 : 1.9} transform={`rotate(${ang} ${x} ${y})`} fill={ag ? "#ffb347" : w.past ? "#f0902c" : on ? "#fff" : "#ffe9c2"} stroke="#120a0c" strokeWidth="1.1" opacity={w.past || on || ag ? 1 : 0.82} />; })}
+        <g dangerouslySetInnerHTML={{ __html: fs.slice(0, 5).map((f, i) => v3Bandeira(band[i][0], band[i][1], V3_SELO[i], band[i][2], i)).join("") + '<path d="M30 404V548" stroke="#1c0f08" stroke-width="9"/><path d="M27 404V548" stroke="#76492a" stroke-width="1.5"/>' + v3Fogueira(283, 592, 0.55) + camps.slice().reverse().map((c) => v3Tenda(c.x, c.y + 8, c.key === thisMonth ? 0.5 : 0.34, c.key === thisMonth ? 1 : 0)).join("") + v3Vulto(eu.x, eu.y + 2, 0.42) }} />
+        {camps.map((c) => { const ag = c.key === thisMonth, k = c.lado * (ag ? 22 : 17), feito = c.goals.length > 0 && c.done === c.goals.length; return <text key={c.key} x={c.x + k} y={c.y + 6} textAnchor={c.lado > 0 ? "start" : "end"} fontSize={ag ? 15 : 13.5} fontWeight="700" fill={ag ? "#ffc46b" : feito ? "#a8e86a" : "#fff3dc"} stroke="#0d0912" strokeWidth="3.4" paintOrder="stroke" strokeLinejoin="round">{c.short.toLowerCase()}</text>; })}
       </svg>
       <V3Vida opt={{ w: 390, h: 844, cume: [203, 226], chao: 470, fogo: [293, 596] }} />
       {fs.slice(0, fs.length > 4 ? 3 : 4).map((f, i) => (
@@ -6911,15 +6913,16 @@ function MontanhaCena({ state, stops, curW, thisMonth, monthNome, mGoals, dailyD
       ))}
       {fs.length > 4 && <button className="fin" style={{ top: 72 + 3 * 34 }} onClick={() => onOpen("cume")}>e mais {fs.length - 3}</button>}
       {fs.length < 3 && <button className="fin" style={{ top: 72 + fs.length * 34 }} onClick={() => onOpen("new:rota")}><span className="selo" style={{ background: "#fff2", color: "#fff3dc" }}>+</span>{fs.length ? "Outro objetivo final" : "Escolher o primeiro objetivo"}</button>}
-      {pts.map(([x, y], i) => { const c = stops[i]; if (!c) return null; return <button key={`b${c.key}`} className="no" style={{ left: x - 20, top: y - 20 }} aria-pressed={c === sel} aria-label={c.kind === "m" ? `Metas de ${c.name}` : `Semana ${c.n}`} onClick={() => (c.kind === "m" ? onOpen(`m:${c.key}`) : setSelK(c.key))} />; })}
-      {pts.map(([x, y], i) => { const c = stops[i]; return !c || c.kind === "m" || c.mk <= thisMonth || (i > 0 && stops[i - 1].mk === c.mk) ? null : <button key={`m${c.key}`} className="a" style={{ left: x + 18, top: y - 22, height: 44, padding: "0 8px", fontSize: 15, fontWeight: 600, textShadow: "0 1px 3px #000", zIndex: 3 }} onClick={() => onOpen(`m:${c.mk}`)} aria-label={`Metas de ${c.mes}`}>{c.mes}</button>; })}
+      {camps.map((c) => <button key={c.key} className="a" style={{ left: c.lado > 0 ? c.x - 14 : c.x - 46, top: c.y - 20, width: 60, height: 44, zIndex: 3 }} aria-label={`Acampamento de ${c.name}: ${c.goals.length ? `${c.done} de ${c.goals.length} metas` : "sem metas"}`} onClick={() => onOpen(`m:${c.key}`)} />)}
       <button className="nivel" style={{ top: 370, left: 44, zIndex: 3 }} onClick={() => onOpen(`m:${thisMonth}`)}><b>Metas de {monthNome.toLowerCase()}</b><span>{mes.length ? `${mes.filter((g) => g.done).length} de ${mes.length} no acampamento` : "no acampamento, até 3"}</span></button>
       {(mes.length > 3 ? mes.slice(0, 2) : mes).map((g, i) => <V3Placa key={g.id} top={415 + i * 44} n={idx(g)} t={g.title} feito={g.done} onClick={() => onOpen(`g:monthlies:${g.id}`)} />)}
       {mes.length > 3 && <V3Placa top={503} n={-1} t={`e mais ${mes.length - 2}`} w={150} onClick={() => onOpen(`m:${thisMonth}`)} />}
       {mes.length < 3 && <V3Placa top={415 + mes.length * 44} n={-1} t={mes.length ? "+ outra meta do mês" : "+ escolher meta do mês"} w={mes.length ? 190 : 214} onClick={() => onOpen(`new:mes:${thisMonth}`)} />}
-      <button className="nivel" style={{ top: 553, zIndex: 3 }} onClick={() => onOpen(atual ? "week" : `w:${sel.key}`)}><b>Semana {sel.n}{atual ? ", agora" : ""}</b><span>{fmtDM(sel.ini || sel.key)} a {fmtDM(sel.end)}</span></button>
-      <button className="lk a s" style={{ left: 136, top: 552, zIndex: 3 }} onClick={() => onOpen("daily")}>Hoje {dailyDone}/{dailyTotal}</button>
-      <button className="lk a s" style={{ left: 208, top: 552, zIndex: 3 }} onClick={onList}>Lista</button>
+      <button className="a" style={{ left: 2, top: 551, width: 40, height: 44, fontSize: 26, zIndex: 3, opacity: iS > 0 ? 1 : 0.3 }} disabled={iS <= 0} aria-label="Semana anterior" onClick={() => setSelK(stops[iS - 1].key)}>‹</button>
+      <button className="nivel" style={{ top: 553, left: 40, width: 156, textAlign: "center", whiteSpace: "nowrap", zIndex: 3 }} onClick={() => onOpen(atual ? "week" : `w:${sel.key}`)}><b>Semana {sel.n}{atual ? ", agora" : ""}</b><span>{fmtDM(sel.ini || sel.key)} a {fmtDM(sel.end)}</span></button>
+      <button className="a" style={{ left: 194, top: 551, width: 40, height: 44, fontSize: 26, zIndex: 3, opacity: iS < stops.length - 1 ? 1 : 0.3 }} disabled={iS >= stops.length - 1} aria-label="Próxima semana" onClick={() => setSelK(stops[iS + 1].key)}>›</button>
+      <button className="lk a s" style={{ right: 14, top: 70, zIndex: 3 }} onClick={() => onOpen("daily")}>Hoje {dailyDone}/{dailyTotal}</button>
+      <button className="lk a s" style={{ right: 14, top: 108, zIndex: 3 }} onClick={onList}>Lista</button>
       <section className="perg"><V3Papel />
         {atual || wl.length ? (<>
           {linhas.map((g) => (
