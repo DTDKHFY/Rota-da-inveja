@@ -515,7 +515,11 @@ const dayKey = (d) => {
   const x = new Date(d);
   return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
 };
-function weekStartKey(d) {
+/* só na estreia: a sexta do Dia 1 entra na semana que começa no sábado seguinte (semana 1 com 8 dias) */
+const SEMANA1 = { dia: "2027-01-01", sem: "2027-01-02" };
+const weekStartKey = (d) => (dayKey(d) === SEMANA1.dia ? SEMANA1.sem : weekCalKey(d));
+const weekIni = (k) => (k === SEMANA1.sem ? SEMANA1.dia : k);
+function weekCalKey(d) {
   const x = new Date(d);
   x.setHours(0, 0, 0, 0);
   x.setDate(x.getDate() - ((x.getDay() + 1) % 7)); /* a semana começa no sábado */
@@ -636,7 +640,7 @@ const shortMonth = (key) => MONTHS_PT[Number(key.slice(5, 7)) - 1].slice(0, 3).t
 function periodRange(unit, anchor) {
   if (unit === "dia") return { start: anchor, end: anchor, label: `${Number(anchor.slice(8))} de ${MONTHS_PT[Number(anchor.slice(5, 7)) - 1].toLowerCase()}` };
   if (unit === "semana") {
-    const start = weekStartKey(parseKey(anchor));
+    const start = weekCalKey(parseKey(anchor));
     const end = addDays(start, 6);
     return { start, end, label: `${Number(start.slice(8))} de ${shortMonth(start)}. – ${Number(end.slice(8))} de ${shortMonth(end)}.` };
   }
@@ -1287,11 +1291,10 @@ function App() {
       /* resumo da semana que fechou, para a revisão da semana */
       if (s.lastWeek) {
         const ws = s.lastWeek, we = addDays(s.lastWeek, 6);
-        const inWeek = (d) => d >= ws && d <= we;
+        const inWeek = (d) => d >= weekIni(ws) && d <= we;
         const jr = s.journal || {};
         let diaryDays = 0, nofapDays = 0;
-        for (let i = 0; i < 7; i++) {
-          const d = addDays(ws, i);
+        for (let d = weekIni(ws); d <= we; d = addDays(d, 1)) {
           if (pageOk(jr[d])) diaryDays++;
           if (s.nofap && s.nofap.active && s.nofap.start && d >= s.nofap.start && d < today) nofapDays++;
         }
@@ -3272,7 +3275,7 @@ function subTreeParams(state, a) {
 function pickSnap(state, now = new Date()) {
   const snaps = state.treeSnaps || [];
   if (!snaps.length) return null;
-  const target = addDays(weekStartKey(now), -28);
+  const target = addDays(weekCalKey(now), -28);
   const older = snaps.filter((x) => x.week <= target);
   return older.length ? older[older.length - 1] : snaps[0];
 }
@@ -6264,7 +6267,7 @@ function RouteMap({ state, nfDays, toggleItem, addItem, removeItem, fx, bumpFixe
   if (!months.length) { const [y, m] = thisMonth.split("-").map(Number); months.push({ key: thisMonth, name: MONTHS_PT[m - 1], short: MONTH_SHORT[m - 1] }); }
   const S0 = weekStartKey(new Date(`${start}T12:00:00`)), curW = weekStartKey(now);
   const allW = [];
-  for (let k = S0, n = 1; k <= state.deadline && n < 120; k = addDays(k, 7), n++) { const end = addDays(k, 6), m = (end < state.deadline ? end : state.deadline).slice(0, 7); allW.push({ kind: "w", key: k, n, end, ini: k < start ? start : k, mk: m, mes: MONTH_SHORT[Number(m.slice(5)) - 1].toLowerCase() }); }
+  for (let k = S0, n = 1; k <= state.deadline && n < 120; k = addDays(k, 7), n++) { const end = addDays(k, 6), m = (end < state.deadline ? end : state.deadline).slice(0, 7); allW.push({ kind: "w", key: k, n, end, ini: k < start ? start : weekIni(k), mk: m, mes: MONTH_SHORT[Number(m.slice(5)) - 1].toLowerCase() }); }
   let stations = allW;
   if (allW.length > 11) {
     /* rota longa: as semanas de agora e as próximas, depois um ponto por mês */
@@ -6336,7 +6339,7 @@ function RouteMap({ state, nfDays, toggleItem, addItem, removeItem, fx, bumpFixe
         </MapSheet>
       )}
       {open === "week" && (
-        <MapSheet title={`Semana ${weekNo}`} kicker={`VOCÊ ESTÁ AQUI · ${fmtDM(weekStartKey(now))} A ${fmtDM(addDays(weekStartKey(now), 6))}`} color="#ffb02e" onClose={() => setOpen(null)}>
+        <MapSheet title={`Semana ${weekNo}`} kicker={`VOCÊ ESTÁ AQUI · ${fmtDM(weekIni(weekStartKey(now)))} A ${fmtDM(addDays(weekStartKey(now), 6))}`} color="#ffb02e" onClose={() => setOpen(null)}>
           <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
             <MapRing value={wDone} total={wl.length || 1} label={`${wDone}/${wl.length} metas`} color="#ffb02e" />
             <div style={{ fontSize: 13, color: T.muted, lineHeight: 1.45 }}>Cada meta cumprida acende uma lanterna em volta da tocha. Falha até sexta: −{Math.round(PENALTY_RATE * 100)}% do XP dela.</div>
@@ -6693,7 +6696,7 @@ function StatusCena({ state, lvl, rank, title, into, need, daysLeft, nfDays, onD
   const now = new Date(), today = dayKey(now), start = state.routeStart || today, antes = start > today;
   const total = Math.max(1, daysBetween(start, state.deadline) + 1);
   const day = antes ? 0 : Math.min(total, daysBetween(start, today) + 1);
-  const ws = weekStartKey(now);
+  const ws = weekCalKey(now);
   const week = Array.from({ length: 7 }, (_, i) => {
     const k = addDays(ws, i), items = (state.history || []).filter((x) => x.date === k && (x.xp || 0) > 0);
     return { key: k, items, xp: items.reduce((a, x) => a + x.xp, 0) };
@@ -6970,9 +6973,9 @@ function PerfilCena({ state, nfDays, lvl, rank, title, into, need, onFolha, onAt
   const gl = useRef(null), caixa = useRef(null), [semGl, setSemGl] = useState(false);
   useEffect(() => { const f = v3Arvore(gl.current, alvo); if (!f) setSemGl(true); return f || undefined; }, []);
   const arrasta = (e) => { if (!e.buttons && e.pointerType === "mouse") return; const b = caixa.current.getBoundingClientRect(); setDiv(Math.max(0.08, Math.min(0.92, (e.clientX - b.left) / b.width))); };
-  const s = state.lastWeekSummary, ws = weekStartKey(new Date());
+  const s = state.lastWeekSummary, ws = weekIni(weekStartKey(new Date()));
   const na = (d) => d >= ws && d <= today, jr = state.journal || {};
-  const diario = Array.from({ length: 7 }, (_, i) => addDays(ws, i)).filter((d) => d <= today && pageOk(jr[d])).length;
+  const diario = Array.from({ length: ws === SEMANA1.dia ? 8 : 7 }, (_, i) => addDays(ws, i)).filter((d) => d <= today && pageOk(jr[d])).length;
   const xpS = (state.history || []).filter((x) => na(x.date)).reduce((t, x) => t + (x.xp || 0), 0);
   const L = [["Metas", s ? s.wins : null, state.weeklies.filter((g) => g.done).length], ["Diário", s ? s.diaryDays : null, diario], ["XP", s ? s.xp : null, xpS], ["NoFap seguido", null, nfDays]];
   const maior = Math.max(...CORE_ATTRS.map((a) => state.attrs[a] || 0));
@@ -7969,7 +7972,7 @@ const cx2Big = (color) => ({ ...cxMono, fontFamily: F.display, fontSize: 40, fon
 const CXD_COLORS = ["#d9a441", "#4fb39a", "#c65f4a", "#8d78c9", "#6f9fc4", "#b8879c", "#8fa35a", "#a89e8c"];
 function cxdRange(kind, off, today) {
   if (kind === "dia") { const d = addDays(today, off); return { a: d, b: d, t: off === 0 ? "Hoje" : off === -1 ? "Ontem" : cx2Short(d) }; }
-  if (kind === "semana") { const a = addDays(weekStartKey(parseKey(today)), off * 7), b = addDays(a, 6); return { a, b, t: `${Number(a.slice(8))} ${monthShort(a.slice(0, 7))} – ${Number(b.slice(8))} ${monthShort(b.slice(0, 7))}` }; }
+  if (kind === "semana") { const a = addDays(weekCalKey(parseKey(today)), off * 7), b = addDays(a, 6); return { a, b, t: `${Number(a.slice(8))} ${monthShort(a.slice(0, 7))} – ${Number(b.slice(8))} ${monthShort(b.slice(0, 7))}` }; }
   if (kind === "mes") { const n = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1 + off; const mk = `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}`; return { a: `${mk}-01`, b: `${mk}-31`, t: `${MONTHS_PT[n % 12]} ${mk.slice(0, 4)}` }; }
   const y = Number(today.slice(0, 4)) + off; return { a: `${y}-01-01`, b: `${y}-12-31`, t: String(y) };
 }
